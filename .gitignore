@@ -1,5 +1,6 @@
 target/
 .env
+.deploy/
 certs/
 ca-private/
 *.db

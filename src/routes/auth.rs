@@ -55,7 +55,39 @@ fn attach_no_store(mut resp: Response) -> Response {
     resp
 }
 
+fn is_https_request(headers: &HeaderMap) -> bool {
+    if let Some(proto) = headers
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(',').next())
+        .map(str::trim)
+    {
+        if proto.eq_ignore_ascii_case("https") {
+            return true;
+        }
+    }
+    if let Some(forwarded) = headers.get("forwarded").and_then(|v| v.to_str().ok()) {
+        if forwarded
+            .split([';', ','])
+            .map(str::trim)
+            .any(|part| part.eq_ignore_ascii_case("proto=https"))
+        {
+            return true;
+        }
+    }
+    headers
+        .get(header::ORIGIN)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|origin| origin.trim().starts_with("https://"))
+}
+
 fn token_response(tokens: AuthSessionTokens, cookie_secure: bool, req_id: String) -> Response {
+    if !cookie_secure {
+        tracing::warn!(
+            request_id = %req_id,
+            "issuing refresh cookie without Secure attribute over non-HTTPS request"
+        );
+    }
     let cookie = build_refresh_cookie(
         tokens.raw_refresh_token,
         cookie_secure,
@@ -100,7 +132,7 @@ pub async fn sso_exchange(
     )
     .await?;
 
-    Ok(token_response(tokens, state.config.cookie_secure, req_id))
+    Ok(token_response(tokens, is_https_request(&headers), req_id))
 }
 
 pub async fn refresh(
@@ -133,16 +165,17 @@ pub async fn refresh(
         .ok_or_else(|| AppError::unauthorized("missing refresh cookie").with_request_id(&req_id))?;
 
     let tokens = auth_svc::refresh_session(&state, &ip, &req_id, &raw_refresh).await?;
-    Ok(token_response(tokens, state.config.cookie_secure, req_id))
+    Ok(token_response(tokens, is_https_request(&headers), req_id))
 }
 
 pub async fn logout(
     State(state): State<AppState>,
     AuthContext { auth, req_id }: AuthContext,
+    headers: HeaderMap,
 ) -> AppResult<Response> {
     auth_svc::logout_session(&state, &auth.device_session_id, &req_id).await?;
 
-    let clear_cookie = build_refresh_cookie(String::new(), state.config.cookie_secure, 0);
+    let clear_cookie = build_refresh_cookie(String::new(), is_https_request(&headers), 0);
     let jar = CookieJar::new().add(clear_cookie);
 
     Ok((

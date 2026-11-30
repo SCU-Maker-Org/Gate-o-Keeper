@@ -348,7 +348,7 @@ async fn fetch_discovery(state: &AppState) -> AppResult<OidcDiscovery> {
             state.config.authentik_issuer.trim_end_matches('/')
         ),
     };
-    validate_oidc_url_scheme(state, &url)?;
+    validate_oidc_url_scheme(&url)?;
 
     let response = state.http.get(&url).send().await.map_err(|err| {
         tracing::error!(error = %err, "failed to fetch OIDC discovery document");
@@ -429,18 +429,19 @@ async fn fetch_discovery(state: &AppState) -> AppResult<OidcDiscovery> {
     Ok(discovery)
 }
 
-fn validate_oidc_url_scheme(state: &AppState, url: &str) -> AppResult<()> {
+fn validate_oidc_url_scheme(url: &str) -> AppResult<()> {
     if url.starts_with("https://") {
         return Ok(());
     }
-    if state.config.allow_insecure_oidc_http && url.starts_with("http://") {
+    if url.starts_with("http://") {
+        tracing::warn!(endpoint = %url, "OIDC endpoint uses insecure http://; use https:// in production");
         return Ok(());
     }
-    Err(AppError::internal("OIDC endpoint must use HTTPS"))
+    Err(AppError::internal("OIDC endpoint must use HTTP or HTTPS"))
 }
 
 fn validate_oidc_endpoint(state: &AppState, url: &str) -> AppResult<()> {
-    validate_oidc_url_scheme(state, url)?;
+    validate_oidc_url_scheme(url)?;
     let origin = url_origin(url).ok_or_else(|| AppError::internal("invalid OIDC endpoint URL"))?;
     let issuer_origin = url_origin(&state.config.authentik_issuer);
     let discovery_origin = state

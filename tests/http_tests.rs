@@ -22,8 +22,6 @@ fn test_config() -> AppConfig {
     AppConfig {
         http_addr: "127.0.0.1:0".into(),
         internal_http_addr: "127.0.0.1:0".into(),
-        cookie_secure: false,
-        allow_insecure_oidc_http: true,
         database_url: "sqlite::memory:".into(),
         redis_url: "redis://127.0.0.1:6379".into(),
         jwt_secret: "test-jwt-secret-with-at-least-thirty-two-bytes".into(),
@@ -156,17 +154,19 @@ fn test_error_codes_and_http_status_mapping() {
 
 #[test]
 fn test_config_defaults_and_jwt_issue() {
-    std::env::set_var("ALLOW_DEV_DEFAULTS", "false");
     std::env::set_var("JWT_SECRET", "too-short");
-    assert!(AppConfig::from_env().is_err());
-
-    std::env::set_var("ALLOW_DEV_DEFAULTS", "true");
     std::env::set_var("STATIC_DIR", "/app/static");
+    std::env::set_var("AUTHENTIK_ISSUER", "http://localhost:9000/application/o/locker/");
+    std::env::set_var("AUTHENTIK_API_TOKEN", "");
+    std::env::set_var("AUTHENTIK_BOOTSTRAP_TOKEN", "");
     let cfg = AppConfig::from_env().unwrap();
+    assert_eq!(cfg.jwt_secret, "too-short");
+    assert_eq!(cfg.authentik_api_token, "dev-authentik-api-token");
     assert_eq!(
         cfg.static_dir.as_deref(),
         Some(std::path::Path::new("/app/static"))
     );
+
     let now = 1_763_164_740;
     let (tok, exp) = issue_access_token(
         &cfg.jwt_secret,
@@ -179,9 +179,6 @@ fn test_config_defaults_and_jwt_issue() {
     assert!(!tok.is_empty());
     assert_eq!(exp, now + 900);
 
-    // Require AUTHENTIK_API_TOKEN (or non-empty AUTHENTIK_BOOTSTRAP_TOKEN) when ALLOW_DEV_DEFAULTS=false
-    std::env::set_var("ALLOW_DEV_DEFAULTS", "false");
-    std::env::set_var("ALLOW_INSECURE_OIDC_HTTP", "true");
     std::env::set_var(
         "JWT_SECRET",
         "test-jwt-secret-with-at-least-thirty-two-bytes",
@@ -189,9 +186,6 @@ fn test_config_defaults_and_jwt_issue() {
     std::env::set_var("AUTHENTIK_CLIENT_SECRET", "test-client-secret");
     std::env::set_var("MQTT_PASSWORD", "test-mqtt-password-16");
     std::env::set_var("INTERNAL_MQTT_SECRET", "test-internal-secret-16");
-    std::env::set_var("AUTHENTIK_API_TOKEN", "");
-    std::env::set_var("AUTHENTIK_BOOTSTRAP_TOKEN", "");
-    assert!(AppConfig::from_env().is_err());
 
     std::env::set_var("AUTHENTIK_BOOTSTRAP_TOKEN", "bootstrap-token-value");
     let cfg = AppConfig::from_env().unwrap();
@@ -201,11 +195,13 @@ fn test_config_defaults_and_jwt_issue() {
     let cfg = AppConfig::from_env().unwrap();
     assert_eq!(cfg.authentik_api_token, "explicit-api-token");
 
+    std::env::set_var("AUTHENTIK_ISSUER", "ftp://invalid.example.com/");
+    assert!(AppConfig::from_env().is_err());
+
     for key in [
         "STATIC_DIR",
         "JWT_SECRET",
-        "ALLOW_DEV_DEFAULTS",
-        "ALLOW_INSECURE_OIDC_HTTP",
+        "AUTHENTIK_ISSUER",
         "AUTHENTIK_CLIENT_SECRET",
         "MQTT_PASSWORD",
         "INTERNAL_MQTT_SECRET",

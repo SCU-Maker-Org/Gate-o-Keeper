@@ -7,8 +7,6 @@ use std::path::PathBuf;
 pub struct AppConfig {
     pub http_addr: String,
     pub internal_http_addr: String,
-    pub cookie_secure: bool,
-    pub allow_insecure_oidc_http: bool,
     pub database_url: String,
     pub redis_url: String,
     pub jwt_secret: String,
@@ -75,38 +73,33 @@ impl AppConfig {
             Ok(ips)
         };
 
-        let allow_dev_defaults = env::var("ALLOW_DEV_DEFAULTS")
-            .map(|v| v == "true" || v == "1")
-            .unwrap_or(false);
-        if allow_dev_defaults {
-            tracing::warn!(
-                "ALLOW_DEV_DEFAULTS=true is enabled; secret length, API token, and OIDC HTTPS checks are relaxed"
-            );
-        }
-
-        let require_secret =
-            |key: &str, min_len: usize, dev_fallback: &str| -> anyhow::Result<String> {
-                match env::var(key) {
-                    Ok(v) if !v.trim().is_empty() => {
-                        let trimmed = v.trim().to_string();
-                        if !allow_dev_defaults && trimmed.len() < min_len {
-                            anyhow::bail!("{key} must be at least {min_len} characters");
-                        }
-                        Ok(trimmed)
+        let read_secret_or_warn = |key: &str, min_len: usize, dev_fallback: &str| -> String {
+            match env::var(key) {
+                Ok(v) if !v.trim().is_empty() => {
+                    let trimmed = v.trim().to_string();
+                    if trimmed.len() < min_len {
+                        tracing::warn!(
+                            key,
+                            min_len,
+                            "secret is shorter than recommended minimum length"
+                        );
                     }
-                    _ if allow_dev_defaults => Ok(dev_fallback.to_string()),
-                    _ => anyhow::bail!("{key} environment variable is required"),
+                    trimmed
                 }
-            };
+                _ => {
+                    tracing::warn!(
+                        key,
+                        "secret environment variable is not set; using insecure development default"
+                    );
+                    dev_fallback.to_string()
+                }
+            }
+        };
 
         let discovery = env::var("AUTHENTIK_DISCOVERY_URL")
             .ok()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
-
-        let allow_insecure_oidc_http = env::var("ALLOW_INSECURE_OIDC_HTTP")
-            .map(|v| v == "true" || v == "1")
-            .unwrap_or(false);
 
         let authentik_issuer = env::var("AUTHENTIK_ISSUER")
             .map(|s| s.trim().to_string())
@@ -114,17 +107,24 @@ impl AppConfig {
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "https://id.example.com/application/o/locker/".into());
 
-        if !allow_insecure_oidc_http && !allow_dev_defaults {
-            if !authentik_issuer.starts_with("https://") {
-                anyhow::bail!(
-                    "AUTHENTIK_ISSUER must use https:// unless ALLOW_INSECURE_OIDC_HTTP=true"
+        let validate_oidc_scheme = |key: &str, url: &str| -> anyhow::Result<()> {
+            if url.starts_with("https://") {
+                return Ok(());
+            }
+            if url.starts_with("http://") {
+                tracing::warn!(
+                    key,
+                    url,
+                    "{key} uses insecure http://; use https:// in production"
                 );
+                return Ok(());
             }
-            if let Some(ref d) = discovery {
-                if !d.starts_with("https://") {
-                    anyhow::bail!("AUTHENTIK_DISCOVERY_URL must use https:// unless ALLOW_INSECURE_OIDC_HTTP=true");
-                }
-            }
+            anyhow::bail!("{key} must start with https:// or http://");
+        };
+
+        validate_oidc_scheme("AUTHENTIK_ISSUER", &authentik_issuer)?;
+        if let Some(ref d) = discovery {
+            validate_oidc_scheme("AUTHENTIK_DISCOVERY_URL", d)?;
         }
 
         let authentik_api_base_url = env::var("AUTHENTIK_API_BASE_URL")
@@ -147,14 +147,16 @@ impl AppConfig {
             .or_else(|| read_non_empty("AUTHENTIK_BOOTSTRAP_TOKEN"))
         {
             Some(token) => token,
-            None if allow_dev_defaults => "dev-authentik-api-token".to_string(),
-            None => anyhow::bail!(
-                "AUTHENTIK_API_TOKEN (or AUTHENTIK_BOOTSTRAP_TOKEN) environment variable is required"
-            ),
+            None => {
+                tracing::warn!(
+                    "AUTHENTIK_API_TOKEN (or AUTHENTIK_BOOTSTRAP_TOKEN) is not set; using insecure development default"
+                );
+                "dev-authentik-api-token".to_string()
+            }
         };
 
         let internal_mqtt_secret =
-            require_secret("INTERNAL_MQTT_SECRET", 16, "dev-internal-mqtt-secret")?;
+            read_secret_or_warn("INTERNAL_MQTT_SECRET", 16, "dev-internal-mqtt-secret");
 
         let authentik_webhook_secret = read_non_empty("AUTHENTIK_WEBHOOK_SECRET")
             .unwrap_or_else(|| internal_mqtt_secret.clone());
@@ -185,28 +187,24 @@ impl AppConfig {
             http_addr: env::var("HTTP_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".into()),
             internal_http_addr: env::var("INTERNAL_HTTP_ADDR")
                 .unwrap_or_else(|_| "0.0.0.0:8081".into()),
-            cookie_secure: env::var("COOKIE_SECURE")
-                .map(|v| v != "false" && v != "0")
-                .unwrap_or(true),
-            allow_insecure_oidc_http,
             database_url: env::var("DATABASE_URL")
                 .unwrap_or_else(|_| "sqlite:///data/locker.db?mode=rwc".into()),
             redis_url: env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6379".into()),
-            jwt_secret: require_secret(
+            jwt_secret: read_secret_or_warn(
                 "JWT_SECRET",
                 32,
                 "dev-only-jwt-secret-change-me-in-production-64-bytes",
-            )?,
+            ),
             authentik_issuer,
             authentik_api_base_url,
             authentik_api_token,
             authentik_webhook_secret,
             authentik_client_id,
-            authentik_client_secret: require_secret(
+            authentik_client_secret: read_secret_or_warn(
                 "AUTHENTIK_CLIENT_SECRET",
                 12,
                 "locker-client-secret",
-            )?,
+            ),
             authentik_discovery_url: discovery,
             authentik_admin_groups: admin_groups,
             backchannel_logout_allowed_ips: parse_ips("BACKCHANNEL_LOGOUT_ALLOWED_IPS")?,
@@ -222,7 +220,7 @@ impl AppConfig {
                 .unwrap_or(8883),
             mqtt_client_id: env::var("MQTT_CLIENT_ID").unwrap_or_else(|_| "locker-backend".into()),
             mqtt_username: env::var("MQTT_USERNAME").unwrap_or_else(|_| "locker-backend".into()),
-            mqtt_password: require_secret("MQTT_PASSWORD", 16, "backend-internal-mqtt-secret")?,
+            mqtt_password: read_secret_or_warn("MQTT_PASSWORD", 16, "backend-internal-mqtt-secret"),
             mqtt_ca_cert: PathBuf::from(
                 env::var("MQTT_CA_CERT").unwrap_or_else(|_| "/certs/ca.crt".into()),
             ),

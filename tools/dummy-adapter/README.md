@@ -6,7 +6,7 @@
 
 ## 运行方式
 
-前置条件：宿主机已生成证书（`./scripts/gen-certs.sh ./certs`）且 Podman Compose 服务栈已启动。
+前置条件：宿主机已生成证书（`./scripts/gen-certs.sh ./.deploy/cert`）且 Podman Compose 服务栈已启动。
 
 ```bash
 # 直接通过 uv 运行（自动处理 PEP 723 依赖 paho-mqtt + requests）

@@ -5,7 +5,7 @@ umask 077
 # Issue an individual MQTTS mTLS client certificate whose CN matches <adapterId>.
 FORCE=false
 ADAPTER_ID=""
-CERT_DIR="./certs"
+CERT_DIR="./.deploy/cert"
 CA_DIR=""
 
 while [ $# -gt 0 ]; do
@@ -27,7 +27,7 @@ while [ $# -gt 0 ]; do
       shift 2
       ;;
     -h|--help)
-      echo "Usage: $0 [--force] [--certs-dir ./certs] [--ca-dir ./ca-private] [--id] <adapterId>"
+      echo "Usage: $0 [--force] [--certs-dir ./.deploy/cert] [--ca-dir ./.deploy/ca-private] [--id] <adapterId>"
       exit 0
       ;;
     *)
@@ -43,7 +43,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ -z "${ADAPTER_ID}" ]; then
-  echo "Usage: $0 [--force] [--certs-dir ./certs] [--ca-dir ./ca-private] [--id] <adapterId>" >&2
+  echo "Usage: $0 [--force] [--certs-dir ./.deploy/cert] [--ca-dir ./.deploy/ca-private] [--id] <adapterId>" >&2
   exit 1
 fi
 

@@ -113,7 +113,7 @@ class AdapterStateStore:
 
 def parse_args() -> argparse.Namespace:
     repo_root = pathlib.Path(__file__).resolve().parents[2]
-    certs_dir = repo_root / "certs"
+    certs_dir = repo_root / ".deploy" / "cert"
     state_dir = pathlib.Path(__file__).resolve().parent / ".state"
 
     p = argparse.ArgumentParser(description="Simulated Smart Locker Dummy Adapter")

@@ -9,7 +9,7 @@ if [ "${1:-}" = "--force" ]; then
   shift
 fi
 
-CERT_DIR="${1:-./certs}"
+CERT_DIR="${1:-./.deploy/cert}"
 CA_DIR="${2:-$(dirname "${CERT_DIR}")/ca-private}"
 
 if [ "${FORCE}" != "true" ] && { [ -e "${CERT_DIR}/ca.crt" ] || [ -e "${CA_DIR}/ca.key" ]; }; then

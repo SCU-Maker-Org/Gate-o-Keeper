@@ -11,37 +11,54 @@
 - `tools/dummy-adapter/`：硬件门锁适配器模拟器（HTTP 注册审批 + MQTTS mTLS + QoS 2 开锁响应与密钥轮换）
 - `migrations/`：SQLite 数据库迁移脚本（WAL 模式）
 - `deploy/emqx/`：EMQX 5.8 配置模板（8883 MQTTS mTLS + HTTP Auth/ACL 回调 + `$SYS` 上下线事件）
-- `deploy/authentik/blueprints/`：Authentik OIDC Blueprint（自动初始化 `locker-admins` / `maker-members` 群组、`locker` OIDC 应用及 Back-Channel Logout）
+- `deploy/authentik/blueprints/`：Authentik OIDC Blueprint 参考模板（初始化 `locker-admins` / `maker-members` 群组、`locker` OIDC 应用、Back-Channel Logout 与用户同步 Webhook）
 - `scripts/gen-certs.sh`：生成私有根 CA、Broker 服务端证书、后端客户端证书与示例 Adapter 客户端证书
-- `compose.yaml` / `Containerfile`：Podman Compose 编排配置（包含 `authentik-db`、`authentik-server`、`authentik-worker`、`redis`、`broker`、`backend`）
+- `compose.yaml` / `Containerfile`：核心编排配置（仅包含 `redis`、`broker`、`backend`，默认对接外部已有 Authentik）
+- `compose.authentik.yaml`：可选叠加编排文件（用于在本地额外拉起 `authentik-db`、`authentik-server`、`authentik-worker`）
 
-## 快速启动（Podman Compose）
+## 快速启动（对接已有 Authentik）
 
-1. 生成 MQTTS 证书（私有 CA + 服务端 + 客户端 mTLS 证书）：
+1. 生成 MQTTS 证书（私有 CA + 服务端 + 客户端 mTLS 证书）并初始化 `.deploy/` 数据目录：
 
 ```bash
-./scripts/gen-certs.sh ./certs
+mkdir -p .deploy/data .deploy/redis .deploy/emqx
+./scripts/gen-certs.sh ./.deploy/cert
 ```
 
-2. 准备环境变量（填写实际密钥；本地 HTTP 调试需在 `.env` 中设置 `ALLOW_INSECURE_OIDC_HTTP=true` 与 `COOKIE_SECURE=false`）：
+2. 准备 `.env` 环境变量（填写实际密钥与已有 Authentik 参数）：
 
 ```bash
 cp .env.example .env
 ```
 
-3. 使用 Podman Compose 拉起全部服务（Authentik SSO + Redis + EMQX + Rust 后端）：
+重点确认以下项（修改 `VITE_*` 构建参数后需加 `--build` 重建 `backend` 镜像）：
+- `AUTHENTIK_ISSUER` / `AUTHENTIK_CLIENT_ID` / `AUTHENTIK_CLIENT_SECRET` / `AUTHENTIK_API_TOKEN`
+- `VITE_AUTHENTIK_AUTHORIZE_URL` / `VITE_AUTHENTIK_CLIENT_ID`
+- 在已有 Authentik 中参考 [deploy/authentik/blueprints/locker.yaml](deploy/authentik/blueprints/locker.yaml) 创建 OAuth2 Provider、Application 与 Webhook，并将回调地址 `redirect_uris`、`logout_uri`、`webhook_url` 改为已有 Authentik 可访问的后端地址。
+
+3. 拉起核心服务（`redis` + `broker` + `backend`，不启动内置 Authentik）：
 
 ```bash
-podman-compose up -d --build
-# 若未单独安装 podman-compose，可用 uvx 运行：
+docker compose up -d --build
+# Podman 环境可使用：
 # uvx podman-compose up -d --build
 ```
 
-4. 本机访问入口：
-   - **Maker 门禁控制台 / 后端 API**：`http://127.0.0.1:8080/`（健康检查：`http://127.0.0.1:8080/healthz`）
-   - **Authentik SSO 控制台**：`http://localhost:9000`（默认管理员用户名 `akadmin`，初始密码见 `.env` 中 `AUTHENTIK_BOOTSTRAP_PASSWORD`）
-   - **Authentik OIDC Discovery**：`http://localhost:9000/application/o/locker/.well-known/openid-configuration`
-   - **EMQX 控制台**：`http://127.0.0.1:18083`（MQTTS 端口 `8883`）
+## 本地一体化启动（含可选内置 Authentik）
+
+如果当前环境没有外部 Authentik，需先准备 `.deploy/authentik/{pg,media,templates}` 目录并在 `.env` 中把 `AUTHENTIK_ISSUER`、`VITE_AUTHENTIK_AUTHORIZE_URL` 等指向 `http://localhost:9000/...`（同时设置 `AUTHENTIK_DISCOVERY_URL=http://authentik-server:9000/application/o/locker/.well-known/openid-configuration`），并叠加 `compose.authentik.yaml` 启动：
+
+```bash
+mkdir -p .deploy/authentik/pg .deploy/authentik/media .deploy/authentik/templates
+docker compose -f compose.yaml -f compose.authentik.yaml up -d --build
+# Podman 环境：
+# uvx podman-compose -f compose.yaml -f compose.authentik.yaml up -d --build
+```
+
+本机默认入口：
+- **Maker 门禁控制台 / 后端 API**：`http://127.0.0.1:8080/`（健康检查：`http://127.0.0.1:8080/healthz`）
+- **EMQX 控制台**：`http://127.0.0.1:18083`（MQTTS 端口 `8883`）
+- **内置 Authentik 控制台（仅叠加 `compose.authentik.yaml` 时）**：`http://localhost:9000`（默认管理员 `akadmin`，初始密码见 `.env` 中 `AUTHENTIK_BOOTSTRAP_PASSWORD`）
 
 ## 运行测试（容器化 Rust 工具链）
 

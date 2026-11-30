@@ -63,10 +63,10 @@
    - 界面标题统一为 **Maker 门禁控制台**，设备统一称作**门锁适配器**。
 
 5. **数据库变更策略**
-   - 当前系统处于未上线阶段：修改表结构时直接更新 `migrations/0001_init.sql`，本地验证重建 `lockerbackend_backend_data` 卷即可（注意同步检查 `Containerfile` 与 `src/infra/db/`）。
+   - 当前系统处于未上线阶段：修改表结构时直接更新 `migrations/0001_init.sql`，本地验证清理 `.deploy/data/` 中的 SQLite 文件并重建容器即可（注意同步检查 `Containerfile` 与 `src/infra/db/`）。
 
 6. **敏感文件**
-   - 切勿修改或提交真实密钥与证书资产（`.env`、`certs/`、`ca-private/`、`tools/dummy-adapter/.state/`）。
+   - 切勿修改或提交真实密钥与证书资产（`.env`、`.deploy/`、`tools/dummy-adapter/.state/`）。
 
 ---
 
@@ -91,7 +91,7 @@ npm run build
 
 ```bash
 # 首次生成 MQTTS mTLS 证书与环境变量
-./scripts/gen-certs.sh ./certs
+./scripts/gen-certs.sh ./.deploy/cert
 cp .env.example .env
 
 # 启动或全量重建全部服务
@@ -105,11 +105,11 @@ podman ps --format "table {{.Names}}\t{{.Status}}"
 podman logs --tail 50 lockerbackend_backend_1
 ```
 
-若修改了 `migrations/0001_init.sql` 需要重建本地 SQLite 库卷：
+若修改了 `migrations/0001_init.sql` 需要重建本地 SQLite 数据库：
 
 ```bash
 podman rm -f lockerbackend_backend_1
-podman volume rm -f lockerbackend_backend_data
+rm -f .deploy/data/locker.db*
 uvx podman-compose up -d --build --no-deps --force-recreate backend
 ```
 

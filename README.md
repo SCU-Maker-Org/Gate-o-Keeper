@@ -2,7 +2,7 @@
 
 智能门锁后端服务（Rust + Axum + SQLx 异步 SQLite + Redis + EMQX MQTTS + Authentik OIDC）。
 
-设计规范见 [docs/design.md](docs/design.md)。
+设计规范见 [docs/design.md](docs/design.md)，外部 Authentik 完整配置步骤见 [docs/authentik-setup.md](docs/authentik-setup.md)。
 
 ## 目录结构
 
@@ -35,7 +35,7 @@ cp .env.example .env
 - `JWT_SECRET`
 - `AUTHENTIK_ISSUER` / `AUTHENTIK_CLIENT_ID` / `AUTHENTIK_CLIENT_SECRET` / `AUTHENTIK_API_TOKEN` / `AUTHENTIK_WEBHOOK_SECRET`
 - `VITE_AUTHENTIK_AUTHORIZE_URL` / `MQTT_PUBLIC_ENDPOINT`
-- 在已有 Authentik 中参考 [deploy/authentik/blueprints/locker.yaml](deploy/authentik/blueprints/locker.yaml) 创建 OAuth2 Provider 与 Application，并运行以下命令自动幂等配置用户同步 Webhook（可选同步更新 Back-Channel Logout 地址）：
+- 在已有 Authentik 中参考 [docs/authentik-setup.md](docs/authentik-setup.md)（及 [deploy/authentik/blueprints/locker.yaml](deploy/authentik/blueprints/locker.yaml)）创建 OAuth2 Provider 与 Application，并运行以下命令自动幂等配置用户同步 Webhook（可选同步更新 Back-Channel Logout 地址）：
 
 ```bash
 python3 scripts/setup-authentik-webhook.py \

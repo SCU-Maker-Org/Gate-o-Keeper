@@ -18,7 +18,7 @@ RUN npm run build && \
     find /frontend/dist -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.svg' -o -name '*.json' \) -size +256c \
       -exec sh -c 'for f; do gzip -9 -c "$f" > "$f.gz"; done' _ {} +
 
-FROM docker.io/library/rust:1-slim-bookworm AS backend-builder
+FROM docker.io/library/rust:1-slim-trixie AS backend-builder
 
 WORKDIR /app
 
@@ -32,7 +32,7 @@ COPY src ./src
 
 RUN cargo build --release --locked
 
-FROM docker.io/library/debian:bookworm-slim AS runtime
+FROM docker.io/library/debian:trixie-slim AS runtime
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \

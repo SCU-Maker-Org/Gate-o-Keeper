@@ -53,7 +53,7 @@ docker compose up -d --build
 mkdir -p .deploy/authentik/pg .deploy/authentik/media .deploy/authentik/templates
 docker compose -f compose.yaml -f compose.authentik.yaml up -d --build
 # Podman 环境：
-# uvx podman-compose -f compose.yaml -f compose.authentik.yaml up -d --build
+# podman-compose -f compose.yaml -f compose.authentik.yaml up -d --build
 ```
 
 本机默认入口：
@@ -64,5 +64,5 @@ docker compose -f compose.yaml -f compose.authentik.yaml up -d --build
 ## 运行测试（容器化 Rust 工具链）
 
 ```bash
-podman run --rm -v "$(pwd):/app:Z" -w /app docker.io/library/rust:1-slim-bookworm cargo test
+podman run --rm -v "$(pwd):/app:Z" -w /app docker.io/library/rust:1-slim-trixie cargo test
 ```

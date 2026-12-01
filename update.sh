@@ -24,6 +24,38 @@ read_env_var() {
   printf '%s' "${val}"
 }
 
+resolve_health_url() {
+  local explicit
+  explicit="$(read_env_var UPDATE_HEALTH_URL)"
+  if [ -n "${explicit}" ]; then
+    printf '%s' "${explicit}"
+    return 0
+  fi
+
+  local http_addr host port
+  http_addr="$(read_env_var HTTP_ADDR)"
+  if [ -z "${http_addr}" ]; then
+    printf 'http://127.0.0.1:8080/healthz'
+    return 0
+  fi
+
+  port="${http_addr##*:}"
+  if [[ "${http_addr}" == *:* ]]; then
+    host="${http_addr%:*}"
+  else
+    host=""
+  fi
+  if ! [[ "${port}" =~ ^[0-9]+$ ]]; then
+    port="8080"
+  fi
+  case "${host}" in
+    ""|"0.0.0.0"|"*"|"[::]"|"::")
+      host="127.0.0.1"
+      ;;
+  esac
+  printf 'http://%s:%s/healthz' "${host}" "${port}"
+}
+
 usage() {
   cat <<EOF
 Usage: $0 [OPTIONS]
@@ -141,8 +173,7 @@ if [ "${BRANCH}" = "HEAD" ] || [ -z "${BRANCH}" ]; then
   BRANCH="main"
 fi
 
-HEALTH_URL="$(read_env_var UPDATE_HEALTH_URL)"
-HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:8080/healthz}"
+HEALTH_URL="$(resolve_health_url)"
 
 echo "[update] Project: ${PROJECT_NAME} (engine: ${ENGINE})"
 echo "[update] Fetching branch '${BRANCH}'..."

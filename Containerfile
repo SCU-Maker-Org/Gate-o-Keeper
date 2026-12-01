@@ -7,14 +7,15 @@ RUN npm ci
 
 COPY frontend/ ./
 ARG VITE_AUTHENTIK_AUTHORIZE_URL=http://localhost:9000/application/o/authorize/
-ARG VITE_AUTHENTIK_CLIENT_ID=locker-client-id
+ARG VITE_AUTHENTIK_CLIENT_ID=
+ARG AUTHENTIK_CLIENT_ID=locker-client-id
 ARG VITE_AUTHENTIK_ADMIN_URL=
 ARG VITE_OIDC_REDIRECT_URI=
 ENV VITE_AUTHENTIK_AUTHORIZE_URL=${VITE_AUTHENTIK_AUTHORIZE_URL} \
-    VITE_AUTHENTIK_CLIENT_ID=${VITE_AUTHENTIK_CLIENT_ID} \
     VITE_AUTHENTIK_ADMIN_URL=${VITE_AUTHENTIK_ADMIN_URL} \
     VITE_OIDC_REDIRECT_URI=${VITE_OIDC_REDIRECT_URI}
-RUN npm run build && \
+RUN VITE_AUTHENTIK_CLIENT_ID="${VITE_AUTHENTIK_CLIENT_ID:-${AUTHENTIK_CLIENT_ID}}" \
+    npm run build && \
     find /frontend/dist -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.svg' -o -name '*.json' \) -size +256c \
       -exec sh -c 'for f; do gzip -9 -c "$f" > "$f.gz"; done' _ {} +
 
@@ -46,6 +47,7 @@ COPY --from=frontend-builder /frontend/dist /app/static
 EXPOSE 8080
 ENV HTTP_ADDR=0.0.0.0:8080 \
     DATABASE_URL=sqlite:///data/locker.db?mode=rwc \
+    REDIS_URL=redis://redis:6379 \
     STATIC_DIR=/app/static
 
 HEALTHCHECK --interval=10s --timeout=5s --retries=10 \

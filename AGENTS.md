@@ -63,7 +63,9 @@
    - 界面标题统一为 **Maker 门禁控制台**，设备统一称作**门锁适配器**。
 
 5. **数据库变更策略**
-   - 当前系统处于未上线阶段：修改表结构时直接更新 `migrations/0001_init.sql`，本地验证清理 `.deploy/data/` 中的 SQLite 文件并重建容器即可（注意同步检查 `Containerfile` 与 `src/infra/db/`）。
+   - 严禁直接修改已发布的迁移脚本（如 `migrations/0001_init.sql`），否则已有实例在启动校验 `_sqlx_migrations` 校验和时会失败。
+   - 修改表结构或索引时，按序号新增增量迁移文件（如 `migrations/0002_<desc>.sql`），由启动时的 `sqlx::migrate!("./migrations")` 自动顺序执行（注意同步检查 `Containerfile` 与 `src/infra/db/`）。
+   - 生产/持久环境升级前建议先备份 `.deploy/data/locker.db*`，不得通过删库方式迁移数据。
 
 6. **敏感文件**
    - 切勿修改或提交真实密钥与证书资产（`.env`、`.deploy/`、`tools/dummy-adapter/.state/`）。
@@ -105,7 +107,13 @@ podman ps --format "table {{.Names}}\t{{.Status}}"
 podman logs --tail 50 lockerbackend_backend_1
 ```
 
-若修改了 `migrations/0001_init.sql` 需要重建本地 SQLite 数据库：
+新增增量迁移（`migrations/000N_*.sql`）后，直接重建并重启后端容器即可在启动时自动应用迁移（建议先备份 `.deploy/data/locker.db*`）：
+
+```bash
+uvx podman-compose up -d --build --no-deps --force-recreate backend
+```
+
+仅在本地测试环境需要彻底重置空库时，才清理 `.deploy/data/locker.db*`：
 
 ```bash
 podman rm -f lockerbackend_backend_1

@@ -46,7 +46,7 @@ const SECTIONS: { key: TabKey; label: string; summary: string }[] = [
   {
     key: 'policy',
     label: '系统策略',
-    summary: '调整开锁防重放窗口、指令超时、最大设备数、管理员群组及审计保留天数。',
+    summary: '调整开锁防重放窗口、指令超时、最大设备数、令牌有效期、管理员群组及审计保留天数。',
   },
 ]
 

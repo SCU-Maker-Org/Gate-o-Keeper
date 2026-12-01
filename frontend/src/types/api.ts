@@ -152,6 +152,7 @@ export interface SystemConfig {
   unlockReplayWindowSec: number
   commandTimeoutMs: number
   maxDevicesPerUser: number
+  accessTokenTtlMin: number
   auditRetentionDays: number
   offlineUnknownSec: number
   stateReportPeriodSec: number

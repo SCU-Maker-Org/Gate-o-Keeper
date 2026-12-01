@@ -1,13 +1,13 @@
 use crate::auth::{
     fetch_authentik_user_by_pk, fetch_authentik_users_list, generate_random_token, hash_token,
-    issue_access_token, refresh_authentik_oidc_profile, verify_authentik_code_and_get_profile,
-    verify_backchannel_logout_token, AuthentikApiUser, BackChannelLogoutClaims, OidcRefreshFailure,
-    REFRESH_TOKEN_TTL_SEC,
+    issue_access_token_with_ttl, jwt_revocation_ttl_sec, refresh_authentik_oidc_profile,
+    verify_authentik_code_and_get_profile, verify_backchannel_logout_token, AuthentikApiUser,
+    BackChannelLogoutClaims, OidcRefreshFailure, REFRESH_TOKEN_TTL_SEC,
 };
 use crate::domain::{AuditActorType, AuditResult, DeviceStatus, UserRole, UserStatus};
 use crate::error::{AppError, AppResult, ErrorCode};
 use crate::infra::db::{LoginDeviceParams, UserDeviceRow, UserRow};
-use crate::infra::redis::RedisStore;
+use crate::infra::redis::{RedisStore, JWT_REVOCATION_TTL_SEC};
 use crate::state::AppState;
 
 const MAX_DEVICE_FIELD_LEN: usize = 128;
@@ -44,14 +44,28 @@ pub struct AuthentikWebhookInput {
     pub changes: Option<serde_json::Value>,
 }
 
+pub async fn current_jwt_revocation_ttl_sec(state: &AppState) -> u64 {
+    match state.db.get_system_config().await {
+        Ok(cfg) => jwt_revocation_ttl_sec(cfg.access_token_ttl_min),
+        Err(err) => {
+            tracing::warn!(error = %err.message, "failed to load system_config for revocation TTL; using default");
+            JWT_REVOCATION_TTL_SEC
+        }
+    }
+}
+
 async fn revoke_devices_in_redis(
     redis: &RedisStore,
     device_ids: &[String],
     reason: &str,
+    ttl_sec: u64,
 ) -> AppResult<()> {
     let mut first_err: Option<AppError> = None;
     for device_id in device_ids {
-        if let Err(err) = redis.revoke_device_jwt(device_id, reason).await {
+        if let Err(err) = redis
+            .revoke_device_jwt_with_ttl(device_id, reason, ttl_sec)
+            .await
+        {
             tracing::error!(
                 device_id,
                 reason,
@@ -75,10 +89,12 @@ fn issue_session_tokens(
     device_id: &str,
     role: UserRole,
     raw_refresh_token: String,
+    ttl_sec: i64,
     _req_id: &str,
     now: i64,
 ) -> AppResult<AuthSessionTokens> {
-    let (access_token, exp) = issue_access_token(jwt_secret, user_id, device_id, role, now)?;
+    let (access_token, exp) =
+        issue_access_token_with_ttl(jwt_secret, user_id, device_id, role, ttl_sec, now)?;
     Ok(AuthSessionTokens {
         access_token,
         expires_in: (exp - now).max(0),
@@ -99,13 +115,17 @@ pub async fn evict_excess_devices_for_user(
         .evict_excess_devices(user_id, max_devices, now)
         .await?;
     let count = evicted_ids.len() as u64;
-    revoke_devices_in_redis(&state.redis, &evicted_ids, "kicked").await?;
+    if count > 0 {
+        let ttl_sec = current_jwt_revocation_ttl_sec(state).await;
+        revoke_devices_in_redis(&state.redis, &evicted_ids, "kicked", ttl_sec).await?;
+    }
     Ok(count)
 }
 
 async fn login_or_reuse_device(
     state: &AppState,
     params: LoginDeviceParams<'_>,
+    revocation_ttl_sec: u64,
 ) -> AppResult<(UserDeviceRow, String)> {
     let raw_refresh = generate_random_token();
     let refresh_hash = hash_token(&raw_refresh);
@@ -117,13 +137,17 @@ async fn login_or_reuse_device(
         })
         .await?;
 
-    revoke_devices_in_redis(&state.redis, &evicted_ids, "kicked").await?;
+    revoke_devices_in_redis(&state.redis, &evicted_ids, "kicked", revocation_ttl_sec).await?;
     Ok((device, raw_refresh))
 }
 
 async fn disable_and_revoke_user(state: &AppState, user_id: &str, now: i64) -> AppResult<()> {
+    let ttl_sec = current_jwt_revocation_ttl_sec(state).await;
     state.db.disable_user_and_logout_devices(user_id).await?;
-    state.redis.revoke_user_jwt(user_id, now).await?;
+    state
+        .redis
+        .revoke_user_jwt_with_ttl(user_id, now, ttl_sec)
+        .await?;
     Ok(())
 }
 
@@ -218,6 +242,7 @@ pub async fn sso_exchange(
         raw_device_name
     };
 
+    let revocation_ttl_sec = jwt_revocation_ttl_sec(cfg.access_token_ttl_min);
     let (device, raw_refresh) = login_or_reuse_device(
         state,
         LoginDeviceParams {
@@ -231,23 +256,26 @@ pub async fn sso_exchange(
             max_devices: cfg.max_devices_per_user,
             now,
         },
+        revocation_ttl_sec,
     )
     .await?;
 
+    let access_ttl_sec = cfg.access_token_ttl_min.max(1) * 60;
     issue_session_tokens(
         &state.config.jwt_secret,
         &user.id,
         &device.id,
         user.role,
         raw_refresh,
+        access_ttl_sec,
         req_id,
         now,
     )
 }
 
-async fn revoke_refresh_family(state: &AppState, device_id: &str) -> AppResult<()> {
+async fn revoke_refresh_family(state: &AppState, device_id: &str, ttl_sec: u64) -> AppResult<()> {
     let affected = state.db.revoke_device_refresh_family(device_id).await?;
-    revoke_devices_in_redis(&state.redis, &affected, "logged_out").await
+    revoke_devices_in_redis(&state.redis, &affected, "logged_out", ttl_sec).await
 }
 
 async fn refresh_authentik_session_and_sync(
@@ -255,6 +283,7 @@ async fn refresh_authentik_session_and_sync(
     device: &UserDeviceRow,
     user: &UserRow,
     sso_refresh_token: &str,
+    revocation_ttl_sec: u64,
 ) -> AppResult<(UserRow, Option<String>)> {
     let profile =
         match refresh_authentik_oidc_profile(state, sso_refresh_token, &user.sso_subject).await {
@@ -269,7 +298,7 @@ async fn refresh_authentik_session_and_sync(
                 let _ = state.db.logout_device(&device.id).await;
                 let _ = state
                     .redis
-                    .revoke_device_jwt(&device.id, "logged_out")
+                    .revoke_device_jwt_with_ttl(&device.id, "logged_out", revocation_ttl_sec)
                     .await;
                 return Err(AppError::unauthorized(
                     "SSO session expired or account disabled",
@@ -320,6 +349,7 @@ pub async fn refresh_session(
 
     let now = chrono::Utc::now().timestamp();
     let old_hash = hash_token(raw_refresh);
+    let revocation_ttl_sec = jwt_revocation_ttl_sec(cfg.access_token_ttl_min);
 
     let Some(device) = state.db.find_device_by_refresh_hash(&old_hash).await? else {
         if let Some(device_id) = state.redis.lookup_used_refresh_token(&old_hash).await? {
@@ -327,7 +357,7 @@ pub async fn refresh_session(
                 device_session_id = %device_id,
                 "refresh token reuse detected; revoking refresh family"
             );
-            revoke_refresh_family(state, &device_id).await?;
+            revoke_refresh_family(state, &device_id, revocation_ttl_sec).await?;
         }
         return Err(AppError::unauthorized("invalid refresh token"));
     };
@@ -363,8 +393,14 @@ pub async fn refresh_session(
             AppError::unauthorized("missing SSO refresh token; re-authentication required")
         })?;
 
-    let (user, rotated_sso_rt) =
-        refresh_authentik_session_and_sync(state, &device, &user, sso_rt).await?;
+    let (user, rotated_sso_rt) = refresh_authentik_session_and_sync(
+        state,
+        &device,
+        &user,
+        sso_rt,
+        revocation_ttl_sec,
+    )
+    .await?;
     let next_sso_refresh_token = rotated_sso_rt.or_else(|| device.sso_refresh_token.clone());
 
     let new_raw_refresh = generate_random_token();
@@ -387,7 +423,7 @@ pub async fn refresh_session(
             device_session_id = %device.id,
             "concurrent refresh token reuse detected; revoking refresh family"
         );
-        revoke_refresh_family(state, &device.id).await?;
+        revoke_refresh_family(state, &device.id, revocation_ttl_sec).await?;
         return Err(AppError::unauthorized("invalid refresh token"));
     }
 
@@ -396,12 +432,14 @@ pub async fn refresh_session(
         .mark_refresh_token_used(&old_hash, &device.id, REFRESH_TOKEN_TTL_SEC as u64)
         .await?;
 
+    let access_ttl_sec = cfg.access_token_ttl_min.max(1) * 60;
     issue_session_tokens(
         &state.config.jwt_secret,
         &user.id,
         &device.id,
         user.role,
         new_raw_refresh,
+        access_ttl_sec,
         req_id,
         now,
     )
@@ -413,10 +451,11 @@ pub async fn logout_session(
     device_session_id: &str,
     _req_id: &str,
 ) -> AppResult<()> {
+    let ttl_sec = current_jwt_revocation_ttl_sec(state).await;
     state.db.logout_device(device_session_id).await?;
     state
         .redis
-        .revoke_device_jwt(device_session_id, "logged_out")
+        .revoke_device_jwt_with_ttl(device_session_id, "logged_out", ttl_sec)
         .await?;
     Ok(())
 }
@@ -434,6 +473,7 @@ async fn apply_backchannel_logout(
     };
 
     let mut target_user_id = user.as_ref().map(|u| u.id.clone());
+    let ttl_sec = current_jwt_revocation_ttl_sec(state).await;
 
     if let Some(sid) = claims.sid.as_deref() {
         let devices = state
@@ -444,11 +484,17 @@ async fn apply_backchannel_logout(
             if target_user_id.is_none() {
                 target_user_id = Some(dev.user_id.clone());
             }
-            state.redis.revoke_device_jwt(&dev.id, "logged_out").await?;
+            state
+                .redis
+                .revoke_device_jwt_with_ttl(&dev.id, "logged_out", ttl_sec)
+                .await?;
         }
     } else if let Some(ref user) = user {
         state.db.logout_online_devices_by_user(&user.id).await?;
-        state.redis.revoke_user_jwt(&user.id, now).await?;
+        state
+            .redis
+            .revoke_user_jwt_with_ttl(&user.id, now, ttl_sec)
+            .await?;
     }
 
     if let Some(uid) = target_user_id {

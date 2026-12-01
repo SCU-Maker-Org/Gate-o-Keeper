@@ -62,8 +62,12 @@ pub async fn kick_user(
     }
 
     let now = chrono::Utc::now().timestamp();
+    let revocation_ttl = crate::services::auth::current_jwt_revocation_ttl_sec(state).await;
     let kicked_devices = state.db.kick_user_devices(target_user_id, now).await?;
-    state.redis.revoke_user_jwt(target_user_id, now).await?;
+    state
+        .redis
+        .revoke_user_jwt_with_ttl(target_user_id, now, revocation_ttl)
+        .await?;
 
     state.audit.record_admin(
         admin_id,

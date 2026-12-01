@@ -1243,6 +1243,39 @@ async fn test_http_unlock_extreme_ts_admin_group_recompute_and_rotation_conflict
         .unwrap();
     assert_eq!(resp.status(), StatusCode::CONFLICT);
 
+    // 2.5) Updating accessTokenTtlMin validates bounds and persists in system_config
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/admin/config")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_tok}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(r#"{"accessTokenTtlMin":0}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/admin/config")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_tok}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(r#"{"accessTokenTtlMin":120}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = json_body(resp).await;
+    assert_eq!(body["data"]["accessTokenTtlMin"], 120);
+
     // 3) Updating adminGroups immediately recomputes users.role
     let resp = app
         .clone()

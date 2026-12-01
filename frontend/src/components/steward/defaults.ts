@@ -20,6 +20,7 @@ export function defaultSystemConfig(): SystemConfig {
     unlockReplayWindowSec: 60,
     commandTimeoutMs: 10000,
     maxDevicesPerUser: 3,
+    accessTokenTtlMin: 15,
     auditRetentionDays: 90,
     offlineUnknownSec: 300,
     stateReportPeriodSec: 60,

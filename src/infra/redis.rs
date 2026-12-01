@@ -296,34 +296,56 @@ impl RedisStore {
     }
 
     pub async fn revoke_device_jwt(&self, device_session_id: &str, reason: &str) -> AppResult<()> {
+        self.revoke_device_jwt_with_ttl(device_session_id, reason, JWT_REVOCATION_TTL_SEC)
+            .await
+    }
+
+    pub async fn revoke_device_jwt_with_ttl(
+        &self,
+        device_session_id: &str,
+        reason: &str,
+        ttl_sec: u64,
+    ) -> AppResult<()> {
         let key = format!("jwt:revoked:device:{device_session_id}");
+        let ttl = ttl_sec.max(JWT_REVOCATION_TTL_SEC);
         match &self.inner {
             RedisBackend::Live(live) => {
                 let mut conn = live.conn.clone();
-                let _: () = conn.set_ex(key, reason, JWT_REVOCATION_TTL_SEC).await?;
+                let _: () = conn.set_ex(key, reason, ttl).await?;
             }
             #[cfg(feature = "test-utils")]
             RedisBackend::Memory(mem) => mem.set_ex(
                 &key,
                 reason.to_string(),
-                Duration::from_secs(JWT_REVOCATION_TTL_SEC),
+                Duration::from_secs(ttl),
             ),
         }
         Ok(())
     }
 
     pub async fn revoke_user_jwt(&self, user_id: &str, revoked_at: i64) -> AppResult<()> {
+        self.revoke_user_jwt_with_ttl(user_id, revoked_at, JWT_REVOCATION_TTL_SEC)
+            .await
+    }
+
+    pub async fn revoke_user_jwt_with_ttl(
+        &self,
+        user_id: &str,
+        revoked_at: i64,
+        ttl_sec: u64,
+    ) -> AppResult<()> {
         let key = format!("jwt:revoked:user:{user_id}");
+        let ttl = ttl_sec.max(JWT_REVOCATION_TTL_SEC);
         match &self.inner {
             RedisBackend::Live(live) => {
                 let mut conn = live.conn.clone();
-                let _: () = conn.set_ex(key, revoked_at, JWT_REVOCATION_TTL_SEC).await?;
+                let _: () = conn.set_ex(key, revoked_at, ttl).await?;
             }
             #[cfg(feature = "test-utils")]
             RedisBackend::Memory(mem) => mem.set_ex(
                 &key,
                 revoked_at.to_string(),
-                Duration::from_secs(JWT_REVOCATION_TTL_SEC),
+                Duration::from_secs(ttl),
             ),
         }
         Ok(())

@@ -25,7 +25,7 @@ pub struct AuthUser {
     pub claims: AccessTokenClaims,
 }
 
-/// Signs a short-lived HS256 access token.
+/// Signs a short-lived HS256 access token with the default TTL.
 ///
 /// Returns the compact JWT and its `exp` timestamp.
 pub fn issue_access_token(
@@ -35,7 +35,28 @@ pub fn issue_access_token(
     role: UserRole,
     now: i64,
 ) -> AppResult<(String, i64)> {
-    let exp = now + ACCESS_TOKEN_TTL_SEC;
+    issue_access_token_with_ttl(
+        jwt_secret,
+        user_id,
+        device_session_id,
+        role,
+        ACCESS_TOKEN_TTL_SEC,
+        now,
+    )
+}
+
+/// Signs an HS256 access token with an explicit TTL (in seconds).
+///
+/// Returns the compact JWT and its `exp` timestamp.
+pub fn issue_access_token_with_ttl(
+    jwt_secret: &str,
+    user_id: &str,
+    device_session_id: &str,
+    role: UserRole,
+    ttl_sec: i64,
+    now: i64,
+) -> AppResult<(String, i64)> {
+    let exp = now + ttl_sec.max(60);
     let claims = AccessTokenClaims {
         sub: user_id.to_owned(),
         jti: format!("jti_{}", uuid::Uuid::new_v4().simple()),
@@ -255,5 +276,22 @@ mod tests {
         let err =
             verify_access_token("test-secret", &token).expect_err("expired token must be rejected");
         assert_eq!(err.code, ErrorCode::Unauthorized);
+    }
+
+    #[test]
+    fn access_token_with_ttl_respects_custom_duration_and_revocation_margin() {
+        let now = unix_now();
+        let (token, exp) =
+            issue_access_token_with_ttl("test-secret", "usr_1", "ud_1", UserRole::User, 3_600, now)
+                .expect("custom TTL access token should be issued");
+        assert_eq!(exp, now + 3_600);
+
+        let claims =
+            verify_access_token("test-secret", &token).expect("custom TTL token should verify");
+        assert_eq!(claims.exp, now + 3_600);
+
+        assert_eq!(crate::auth::jwt_revocation_ttl_sec(5), 935);
+        assert_eq!(crate::auth::jwt_revocation_ttl_sec(15), 935);
+        assert_eq!(crate::auth::jwt_revocation_ttl_sec(60), 3_635);
     }
 }

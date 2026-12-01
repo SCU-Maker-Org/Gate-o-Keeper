@@ -301,12 +301,18 @@ impl Default for RateLimitConfig {
     }
 }
 
+fn default_access_token_ttl_min() -> i64 {
+    15
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SystemConfig {
     pub unlock_replay_window_sec: i64,
     pub command_timeout_ms: u64,
     pub max_devices_per_user: i64,
+    #[serde(default = "default_access_token_ttl_min")]
+    pub access_token_ttl_min: i64,
     pub audit_retention_days: i64,
     pub offline_unknown_sec: i64,
     pub state_report_period_sec: i64,
@@ -321,6 +327,7 @@ impl Default for SystemConfig {
             unlock_replay_window_sec: 60,
             command_timeout_ms: 10_000,
             max_devices_per_user: 3,
+            access_token_ttl_min: default_access_token_ttl_min(),
             audit_retention_days: 90,
             offline_unknown_sec: 300,
             state_report_period_sec: 60,

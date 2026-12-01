@@ -35,6 +35,7 @@ const securityForm = reactive({
   unlockReplayWindowSec: 60,
   commandTimeoutMs: 10000,
   maxDevicesPerUser: 3,
+  accessTokenTtlMin: 15,
 })
 const adminGroupsInput = ref('locker-admins')
 
@@ -50,6 +51,7 @@ function syncSecurityForm(cfg: SystemConfig) {
   securityForm.unlockReplayWindowSec = cfg.unlockReplayWindowSec
   securityForm.commandTimeoutMs = cfg.commandTimeoutMs
   securityForm.maxDevicesPerUser = cfg.maxDevicesPerUser
+  securityForm.accessTokenTtlMin = cfg.accessTokenTtlMin
   adminGroupsInput.value = cfg.adminGroups.join(', ')
 }
 
@@ -92,6 +94,7 @@ async function handleSaveSecurityPolicy() {
       unlockReplayWindowSec: Number(securityForm.unlockReplayWindowSec),
       commandTimeoutMs: Number(securityForm.commandTimeoutMs),
       maxDevicesPerUser: Number(securityForm.maxDevicesPerUser),
+      accessTokenTtlMin: Number(securityForm.accessTokenTtlMin),
       adminGroups: splitCommaList(adminGroupsInput.value),
     },
     syncSecurityForm,
@@ -169,6 +172,18 @@ async function handleSaveRateLimits() {
             type="number"
             min="1"
             max="50"
+            class="input"
+            required
+          />
+        </div>
+        <div class="field">
+          <label for="cfg-jwt-ttl">登录令牌有效期分钟数（1–10080，默认 15）</label>
+          <input
+            id="cfg-jwt-ttl"
+            v-model.number="securityForm.accessTokenTtlMin"
+            type="number"
+            min="1"
+            max="10080"
             class="input"
             required
           />

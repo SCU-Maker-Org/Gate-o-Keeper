@@ -18,15 +18,15 @@ pub use authentik_api::{
     fetch_authentik_user_by_pk, fetch_authentik_users_list, AuthentikApiUser, AuthentikGroupSummary,
 };
 pub use jwt::{
-    authenticate_request, bearer_token, issue_access_token, verify_access_token,
-    AccessTokenClaims, AuthUser,
+    authenticate_request, bearer_token, issue_access_token, issue_access_token_with_ttl,
+    verify_access_token, AccessTokenClaims, AuthUser,
 };
 pub use oidc::{
     refresh_authentik_oidc_profile, verify_authentik_code_and_get_profile,
     verify_backchannel_logout_token, BackChannelLogoutClaims, OidcRefreshFailure, OidcUserProfile,
 };
 
-/// Lifetime of a user access token, in seconds.
+/// Default lifetime of a user access token, in seconds (15 minutes).
 pub const ACCESS_TOKEN_TTL_SEC: i64 = 900;
 /// Lifetime of a user refresh token, in seconds.
 pub const REFRESH_TOKEN_TTL_SEC: i64 = 7 * 86_400;
@@ -36,6 +36,13 @@ pub(super) const DEVICE_ACTIVITY_UPDATE_SEC: i64 = 30;
 pub(super) const OIDC_LEEWAY_SEC: u64 = 30;
 /// Cache lifetime for OIDC discovery documents and JWKS keys.
 pub(super) const OIDC_CACHE_TTL: Duration = Duration::from_secs(300);
+
+/// Computes the Redis revocation key TTL (in seconds) so revocation outlives any active JWT.
+pub fn jwt_revocation_ttl_sec(access_token_ttl_min: i64) -> u64 {
+    let token_ttl = u64::try_from(access_token_ttl_min.max(1)).unwrap_or(1) * 60;
+    let min_ttl = u64::try_from(ACCESS_TOKEN_TTL_SEC).unwrap_or(900);
+    token_ttl.max(min_ttl) + OIDC_LEEWAY_SEC + 5
+}
 
 #[derive(Clone, Default)]
 pub struct OidcCache {

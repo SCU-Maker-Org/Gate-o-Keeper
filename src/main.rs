@@ -31,8 +31,13 @@ async fn main() -> anyhow::Result<()> {
         .redirect(reqwest::redirect::Policy::none())
         .timeout(std::time::Duration::from_secs(10))
         .build()?;
+    let emqx_http = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()?;
 
-    let (mqtt, mqtt_rx) = MqttClient::connect(config.clone(), http.clone())?;
+    let (mqtt, mqtt_rx) = MqttClient::connect(config.clone(), emqx_http)?;
     spawn_background_workers(
         db.clone(),
         redis.clone(),

@@ -83,10 +83,15 @@ entries:
       expression: |
         ev = notification.event
         model = ev.context.get("model", {})
+        action = str(ev.action)
+        uid = None
+        if not model.get("pk") and action in ("user_write", "user_offboarded"):
+            uid = (ev.user or {}).get("uid")
         return {
-            "action": str(ev.action),
+            "action": action,
             "modelName": model.get("model_name", ""),
             "pk": model.get("pk"),
+            "uid": uid,
             "name": model.get("name"),
             "changes": ev.context.get("changes"),
         }
@@ -123,7 +128,7 @@ entries:
     attrs:
       name: "locker-match-core-model-updated"
       action: "model_updated"
-      app: "authentik.core"
+      model: "authentik_core.user"
 
   - model: authentik_policies_event_matcher.eventmatcherpolicy
     id: policy-match-core-model-deleted
@@ -133,7 +138,27 @@ entries:
     attrs:
       name: "locker-match-core-model-deleted"
       action: "model_deleted"
-      app: "authentik.core"
+      model: "authentik_core.user"
+
+  - model: authentik_policies_event_matcher.eventmatcherpolicy
+    id: policy-match-group-model-updated
+    state: present
+    identifiers:
+      name: "locker-match-group-model-updated"
+    attrs:
+      name: "locker-match-group-model-updated"
+      action: "model_updated"
+      model: "authentik_core.group"
+
+  - model: authentik_policies_event_matcher.eventmatcherpolicy
+    id: policy-match-group-model-deleted
+    state: present
+    identifiers:
+      name: "locker-match-group-model-deleted"
+    attrs:
+      name: "locker-match-group-model-deleted"
+      action: "model_deleted"
+      model: "authentik_core.group"
 
   - model: authentik_policies_event_matcher.eventmatcherpolicy
     id: policy-match-user-write
@@ -161,8 +186,7 @@ entries:
     attrs:
       name: "locker-user-sync-rule"
       severity: "notice"
-      policy_engine_mode: "any"
-      group: !KeyOf group-authentik-admins
+      destination_group: !KeyOf group-authentik-admins
       transports:
         - !KeyOf transport-locker-webhook
 
@@ -184,12 +208,26 @@ entries:
     state: present
     identifiers:
       order: 2
-      policy: !KeyOf policy-match-user-write
+      policy: !KeyOf policy-match-group-model-updated
       target: !KeyOf rule-locker-user-sync
 
   - model: authentik_policies.policybinding
     state: present
     identifiers:
       order: 3
+      policy: !KeyOf policy-match-group-model-deleted
+      target: !KeyOf rule-locker-user-sync
+
+  - model: authentik_policies.policybinding
+    state: present
+    identifiers:
+      order: 4
+      policy: !KeyOf policy-match-user-write
+      target: !KeyOf rule-locker-user-sync
+
+  - model: authentik_policies.policybinding
+    state: present
+    identifiers:
+      order: 5
       policy: !KeyOf policy-match-user-offboarded
       target: !KeyOf rule-locker-user-sync

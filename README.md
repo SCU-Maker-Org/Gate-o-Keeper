@@ -33,9 +33,17 @@ cp .env.example .env
 
 重点确认以下项（修改 `VITE_*` 或 `AUTHENTIK_CLIENT_ID` 构建参数后需加 `--build` 重建 `backend` 镜像）：
 - `JWT_SECRET`
-- `AUTHENTIK_ISSUER` / `AUTHENTIK_CLIENT_ID` / `AUTHENTIK_CLIENT_SECRET` / `AUTHENTIK_API_TOKEN`
+- `AUTHENTIK_ISSUER` / `AUTHENTIK_CLIENT_ID` / `AUTHENTIK_CLIENT_SECRET` / `AUTHENTIK_API_TOKEN` / `AUTHENTIK_WEBHOOK_SECRET`
 - `VITE_AUTHENTIK_AUTHORIZE_URL` / `MQTT_PUBLIC_ENDPOINT`
-- 在已有 Authentik 中参考 [deploy/authentik/blueprints/locker.yaml](deploy/authentik/blueprints/locker.yaml) 创建 OAuth2 Provider、Application 与 Webhook，并将回调地址 `redirect_uris`、`logout_uri`、`webhook_url` 改为已有 Authentik 可访问的后端地址。
+- 在已有 Authentik 中参考 [deploy/authentik/blueprints/locker.yaml](deploy/authentik/blueprints/locker.yaml) 创建 OAuth2 Provider 与 Application，并运行以下命令自动幂等配置用户同步 Webhook（可选同步更新 Back-Channel Logout 地址）：
+
+```bash
+python3 scripts/setup-authentik-webhook.py \
+  --webhook-url http://<authentik-reachable-backend>/api/auth/authentik-webhook \
+  --backchannel-logout-url http://<authentik-reachable-backend>/api/auth/backchannel-logout
+```
+
+> 注意：若宿主机设置了 `http_proxy`/`https_proxy`，请确保 Authentik 与后端容器的 `no_proxy` 包含 `host.containers.internal` 及内部服务名（`compose.yaml` 与 `compose.authentik.yaml` 已默认附加，独立部署 Authentik 时也需同步配置）。
 
 3. 拉起核心服务（`redis` + `broker` + `backend`，不启动内置 Authentik）：
 

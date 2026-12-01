@@ -46,6 +46,8 @@ services:
       - .env
     environment:
       HTTP_ADDR: 0.0.0.0:8080
+      no_proxy: localhost,127.0.0.1,::1,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,broker,redis,backend,authentik-server,host.containers.internal
+      NO_PROXY: localhost,127.0.0.1,::1,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,broker,redis,backend,authentik-server,host.containers.internal
     ports:
       - "${HTTP_ADDR:-0.0.0.0:8080}:8080"
     volumes:

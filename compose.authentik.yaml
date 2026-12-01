@@ -27,6 +27,8 @@ services:
       AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
       AUTHENTIK_DISABLE_STARTUP_ANALYTICS: "true"
       AUTHENTIK_WEBHOOK_SECRET: ${AUTHENTIK_WEBHOOK_SECRET:-dev-internal-mqtt-secret}
+      no_proxy: localhost,127.0.0.1,::1,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,broker,redis,backend,authentik-server,authentik-db,host.containers.internal
+      NO_PROXY: localhost,127.0.0.1,::1,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,broker,redis,backend,authentik-server,authentik-db,host.containers.internal
     ports:
       - "9000:9000"
       - "9443:9443"
@@ -58,6 +60,8 @@ services:
       AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
       AUTHENTIK_DISABLE_STARTUP_ANALYTICS: "true"
       AUTHENTIK_WEBHOOK_SECRET: ${AUTHENTIK_WEBHOOK_SECRET:-dev-internal-mqtt-secret}
+      no_proxy: localhost,127.0.0.1,::1,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,broker,redis,backend,authentik-server,authentik-db,host.containers.internal
+      NO_PROXY: localhost,127.0.0.1,::1,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,broker,redis,backend,authentik-server,authentik-db,host.containers.internal
     volumes:
       - ./.deploy/authentik/media:/media:z,U
       - ./.deploy/authentik/templates:/templates:z,U

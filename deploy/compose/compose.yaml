@@ -3,7 +3,7 @@ services:
     image: docker.io/library/redis:7-alpine
     command: ["redis-server", "--appendonly", "yes"]
     volumes:
-      - ./.deploy/redis:/data:z
+      - ../../.deploy/redis:/data:z
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -14,17 +14,17 @@ services:
     image: docker.io/emqx/emqx:5.8.9
     entrypoint: ["/bin/bash", "/etc/emqx-tmpl/entrypoint.sh"]
     env_file:
-      - .env
+      - ../../.env
     ports:
       - "${MQTTS_ADDR:-0.0.0.0:8883}:8883"
       - "127.0.0.1:18083:18083"
     volumes:
-      - ./.deploy/cert/ca.crt:/certs/ca.crt:ro,z
-      - ./.deploy/cert/broker.crt:/certs/broker.crt:ro,z
-      - ./.deploy/cert/broker.key:/certs/broker.key:ro,z,U
-      - ./deploy/emqx/emqx.conf.tmpl:/etc/emqx-tmpl/emqx.conf.tmpl:ro,z
-      - ./deploy/emqx/entrypoint.sh:/etc/emqx-tmpl/entrypoint.sh:ro,z
-      - ./.deploy/emqx:/opt/emqx/data:z,U
+      - ../../.deploy/cert/ca.crt:/certs/ca.crt:ro,z
+      - ../../.deploy/cert/broker.crt:/certs/broker.crt:ro,z
+      - ../../.deploy/cert/broker.key:/certs/broker.key:ro,z,U
+      - ../emqx/emqx.conf.tmpl:/etc/emqx-tmpl/emqx.conf.tmpl:ro,z
+      - ../emqx/entrypoint.sh:/etc/emqx-tmpl/entrypoint.sh:ro,z
+      - ../../.deploy/emqx:/opt/emqx/data:z,U
     healthcheck:
       test: ["CMD", "/opt/emqx/bin/emqx", "ctl", "status"]
       interval: 5s
@@ -33,7 +33,7 @@ services:
 
   backend:
     build:
-      context: .
+      context: ../..
       dockerfile: Containerfile
       args:
         VITE_AUTHENTIK_AUTHORIZE_URL: ${VITE_AUTHENTIK_AUTHORIZE_URL:-http://localhost:9000/application/o/authorize/}
@@ -43,7 +43,7 @@ services:
         VITE_OIDC_REDIRECT_URI: ${VITE_OIDC_REDIRECT_URI:-}
     restart: unless-stopped
     env_file:
-      - .env
+      - ../../.env
     environment:
       HTTP_ADDR: 0.0.0.0:8080
       no_proxy: localhost,127.0.0.1,::1,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,broker,redis,backend,authentik-server,host.containers.internal
@@ -51,10 +51,10 @@ services:
     ports:
       - "${HTTP_ADDR:-0.0.0.0:8080}:8080"
     volumes:
-      - ./.deploy/data:/data:z
-      - ./.deploy/cert/ca.crt:/certs/ca.crt:ro,z
-      - ./.deploy/cert/backend.crt:/certs/backend.crt:ro,z
-      - ./.deploy/cert/backend.key:/certs/backend.key:ro,z
+      - ../../.deploy/data:/data:z
+      - ../../.deploy/cert/ca.crt:/certs/ca.crt:ro,z
+      - ../../.deploy/cert/backend.crt:/certs/backend.crt:ro,z
+      - ../../.deploy/cert/backend.key:/certs/backend.key:ro,z
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
       interval: 10s

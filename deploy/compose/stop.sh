@@ -2,7 +2,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT_DIR="${SCRIPT_DIR}"
+ROOT_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 cd "${ROOT_DIR}"
 
 read_env_var() {
@@ -93,22 +93,25 @@ else
   exit 1
 fi
 
-COMPOSE_FILES=(-f "${ROOT_DIR}/compose.yaml")
+COMPOSE_ARGS=(-f "${SCRIPT_DIR}/compose.yaml")
+if [ -f "${ROOT_DIR}/.env" ]; then
+  COMPOSE_ARGS+=(--env-file "${ROOT_DIR}/.env")
+fi
 if [ "${WITH_AUTHENTIK}" = "true" ]; then
-  COMPOSE_FILES+=(-f "${ROOT_DIR}/compose.authentik.yaml")
+  COMPOSE_ARGS+=(-f "${SCRIPT_DIR}/compose.authentik.yaml")
 fi
 
 echo "[stop] Project: ${PROJECT_NAME}"
 echo "[stop] Using: ${COMPOSE_CMD[*]}"
 
 if [ "${KEEP_CONTAINERS}" = "true" ]; then
-  "${COMPOSE_CMD[@]}" -p "${PROJECT_NAME}" "${COMPOSE_FILES[@]}" stop
+  "${COMPOSE_CMD[@]}" -p "${PROJECT_NAME}" "${COMPOSE_ARGS[@]}" stop
   echo "[stop] Containers stopped (preserved)."
 else
   DOWN_FLAGS=()
   if [ "${REMOVE_ORPHANS}" = "true" ]; then
     DOWN_FLAGS+=(--remove-orphans)
   fi
-  "${COMPOSE_CMD[@]}" -p "${PROJECT_NAME}" "${COMPOSE_FILES[@]}" down "${DOWN_FLAGS[@]}"
+  "${COMPOSE_CMD[@]}" -p "${PROJECT_NAME}" "${COMPOSE_ARGS[@]}" down "${DOWN_FLAGS[@]}"
   echo "[stop] Stack stopped and removed (./.deploy/ data preserved)."
 fi

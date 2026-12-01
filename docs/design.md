@@ -5,15 +5,15 @@
 | 状态 | 定稿 v1.2（Rust + Podman + MQTTS） |
 | 日期 | 2026-11-22 |
 | 依据 | [draft.md](../draft.md) |
-| 范围 | Rust 后端、Podman Compose 编排（EMQX + Redis + 异步 SQLite）、Authentik 群组授权与 Back-Channel Logout、MQTTS 双向证书、管理接口与审计（Adapter 固件端本期不做） |
+| 范围 | Rust 后端、Podman Quadlet 与 Compose 部署（EMQX + Redis + 异步 SQLite）、Authentik 群组授权与 Back-Channel Logout、MQTTS 双向证书、管理接口与审计（Adapter 固件端本期不做） |
 
-> 技术栈已定案：后端采用 **Rust（Axum + Tokio + SQLx 异步 SQLite + Redis + rumqttc）**，容器编排采用 **Podman / `podman-compose`**，MQTT Broker 采用 **EMQX**（启用 MQTTS 证书）。
+> 后端采用 **Rust（Axum + Tokio + SQLx 异步 SQLite + Redis + rumqttc）**，支持 **Podman Quadlet 与 Compose** 部署，MQTT Broker 采用 **EMQX**（启用 MQTTS 证书）。
 
 ---
 
 ## 0. 简明版设计总览（1 分钟速览）
 
-> **一句话架构**：用户经 **Authentik（OIDC）** 登录后向后端发起开锁（`nonce + ts` 防重放），门锁权限由 **Authentik 群组（Groups）** 规则决定；Rust 后端与 **EMQX（MQTTS 双向证书）**、**Redis**、**异步 SQLite** 经 `podman-compose` 协同运行，并支持 Authentik Back-Channel Logout 与三粒度 JWT 吊销列表即时吊销会话。
+> 用户经 **Authentik（OIDC）** 登录后向后端发起开锁（`nonce + ts` 防重放），门锁权限由 **Authentik 群组（Groups）** 规则决定。Rust 后端通过 **EMQX（MQTTS 双向证书）**、**Redis** 和 **异步 SQLite** 提供服务，并支持 Authentik Back-Channel Logout 与三粒度 JWT 吊销列表即时吊销会话。
 
 ### 四条核心链路
 
@@ -344,14 +344,14 @@ Adapter 向 `adapter/{adapterId}/state` 上报门锁状态的四种时机（`QoS
 
 ### 6.4 容器化部署与异步 SQLite 约束
 
-- **Podman 编排（`podman-compose`）**：统一拉起 `broker`（EMQX，监听 `8883` MQTTS 证书端口）、`redis`（Redis 7）与 `backend`（Rust 服务容器，挂载 SQLite 持久化卷 `/data` 与 TLS 证书卷 `/certs`）。
+- **容器部署**：[Podman Quadlet](../deploy/quadlet/README.md) 与 [Compose](../deploy/compose/README.md) 均运行 `broker`（EMQX，监听 `8883` MQTTS 证书端口）、`redis`（Redis 7）与 `backend`（Rust 服务容器，挂载 SQLite 持久化目录 `/data` 与 TLS 证书目录 `/certs`）。
 - **异步 SQLite 兼容层**：Rust 后端通过 **SQLx（Tokio 异步运行时）** 管理 SQLite 连接池，初始化启用 `PRAGMA journal_mode = WAL`、`PRAGMA synchronous = NORMAL`、`PRAGMA foreign_keys = ON` 与 `busy_timeout = 5000`，兼顾异步非阻塞 I/O 与高并发读写可靠性。
 
 ---
 
 ## 7. 架构决策定案
 
-1. **技术栈与容器化**：后端采用 **Rust（Axum + Tokio + SQLx 异步 SQLite + Redis + rumqttc）**，通过 **Podman / `podman-compose`** 编排 `broker`（EMQX，支持 QoS 2）、`redis` 与 `backend`；Adapter 固件端本期暂不实现。
+1. **技术栈与容器化**：后端采用 **Rust（Axum + Tokio + SQLx 异步 SQLite + Redis + rumqttc）**，通过 **Quadlet 或 Compose** 部署 `broker`（EMQX，支持 QoS 2）、`redis` 与 `backend`。Adapter 固件端本期暂不实现。
 2. **门锁授权来源**：采用 **Authentik 群组（Groups）规则**（`AdapterGroupRule`），不再人工维护逐人授权记录。
 3. **MQTT 证书**：启用 **MQTTS（TLS 1.2+ / mTLS）证书**，提供私有 CA 与证书签发脚本，挂载至 Broker 与后端客户端。
 4. **管理端二次验证**：紧急开锁、设备吊销、重置绑定采用「前端二次确认 + 原因必填 + 强制审计」，**不接入 TOTP**。

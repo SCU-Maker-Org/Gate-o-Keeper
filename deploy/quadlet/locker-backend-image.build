@@ -1,0 +1,17 @@
+[Unit]
+Description=Build the LockerBackend image
+
+[Build]
+ImageTag=localhost/locker-backend:quadlet
+SetWorkingDirectory=../..
+PodmanArgs=--build-arg=VITE_AUTHENTIK_AUTHORIZE_URL=${VITE_AUTHENTIK_AUTHORIZE_URL}
+PodmanArgs=--build-arg=VITE_AUTHENTIK_CLIENT_ID=${VITE_AUTHENTIK_CLIENT_ID}
+PodmanArgs=--build-arg=AUTHENTIK_CLIENT_ID=${AUTHENTIK_CLIENT_ID}
+PodmanArgs=--build-arg=VITE_AUTHENTIK_ADMIN_URL=${VITE_AUTHENTIK_ADMIN_URL}
+PodmanArgs=--build-arg=VITE_OIDC_REDIRECT_URI=${VITE_OIDC_REDIRECT_URI}
+
+[Service]
+RemainAfterExit=yes
+Environment=VITE_AUTHENTIK_AUTHORIZE_URL=http://localhost:9000/application/o/authorize/
+Environment=AUTHENTIK_CLIENT_ID=locker-client-id
+EnvironmentFile=%E/locker/locker.env

@@ -1,0 +1,18 @@
+[Unit]
+Description=LockerBackend Redis
+
+[Container]
+Image=docker.io/library/redis:7-alpine
+Network=locker.network
+NetworkAlias=redis
+Exec=redis-server --appendonly yes
+Volume=../../.deploy/redis:/data:z
+HealthCmd=redis-cli ping
+HealthInterval=5s
+HealthTimeout=3s
+HealthRetries=10
+Notify=healthy
+
+[Service]
+Restart=on-failure
+TimeoutStartSec=180

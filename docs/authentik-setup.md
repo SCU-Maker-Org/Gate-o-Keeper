@@ -2,7 +2,7 @@
 
 本文档说明如何将外部独立部署的 **Authentik（2026.8+）** 接入 `LockerBackend`，实现完整的 OIDC PKCE 登录、权限组映射、Back-Channel Logout 会话踢出，以及用户启停/删号/改组实时同步。
 
-> 若使用 `compose.authentik.yaml` 启动本地一体化内置 Authentik，仓库已通过 [deploy/authentik/blueprints/locker.yaml](../deploy/authentik/blueprints/locker.yaml) 自动初始化相关配置，无需手动执行以下步骤。
+> 若使用 `./deploy/compose/launch.sh --with-authentik` 启动本地一体化内置 Authentik，仓库会通过 [deploy/authentik/blueprints/locker.yaml](../deploy/authentik/blueprints/locker.yaml) 自动初始化相关配置。
 
 ---
 
@@ -188,7 +188,7 @@ VITE_AUTHENTIK_AUTHORIZE_URL=https://auth.example.com/application/o/authorize/
 ### 6.1 容器内代理导致 `502 Bad Gateway`
 若宿主机（如 `~/.profile`）设置了 `http_proxy` / `https_proxy`，Podman/Docker 默认可能会把代理环境变量注入容器，而 `no_proxy` 通常不包含 `host.containers.internal` 或容器服务名（`broker`、`backend`、`authentik-server`），导致回调直接被代理拦截返回 `502`。
 
-- 本仓库的 [compose.yaml](../compose.yaml) 与 [compose.authentik.yaml](../compose.authentik.yaml) 已显式设置字面量 `no_proxy` / `NO_PROXY`（注意 `podman-compose` 对复杂的 `${VAR:-...}` 嵌套或后缀展开支持有限，建议直接写字面量列表）。
+- Compose 和 Quadlet 的后端配置均已显式设置 `no_proxy` / `NO_PROXY`，Compose 内置 Authentik 也已配置。[Compose](../deploy/compose/) · [Quadlet](../deploy/quadlet/locker-backend.container)
 - 若 Authentik 为**独立 Compose 部署**，请在 Authentik 的 `compose.yml` 中为 `server` 与 `worker` 同样加上：
   ```yaml
   environment:

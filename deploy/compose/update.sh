@@ -2,7 +2,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT_DIR="${SCRIPT_DIR}"
+ROOT_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 cd "${ROOT_DIR}"
 
 read_env_var() {
@@ -239,8 +239,13 @@ if [ "${NEEDS_PULL}" = "true" ]; then
   git merge --ff-only FETCH_HEAD
 fi
 
+COMPOSE_ARGS=(-p "${PROJECT_NAME}" -f "${SCRIPT_DIR}/compose.yaml")
+if [ -f "${ROOT_DIR}/.env" ]; then
+  COMPOSE_ARGS+=(--env-file "${ROOT_DIR}/.env")
+fi
+
 echo "[update] Building new backend image while current container remains online..."
-if ! "${COMPOSE_CMD[@]}" -p "${PROJECT_NAME}" -f "${ROOT_DIR}/compose.yaml" build backend; then
+if ! "${COMPOSE_CMD[@]}" "${COMPOSE_ARGS[@]}" build backend; then
   echo "[update] Build failed; restoring git HEAD to ${LOCAL_SHA:0:7} (running container untouched)." >&2
   if [ "${NEEDS_PULL}" = "true" ]; then
     git reset --hard "${LOCAL_SHA}" >/dev/null
@@ -249,7 +254,7 @@ if ! "${COMPOSE_CMD[@]}" -p "${PROJECT_NAME}" -f "${ROOT_DIR}/compose.yaml" buil
 fi
 
 echo "[update] Build succeeded. Switching backend container..."
-"${COMPOSE_CMD[@]}" -p "${PROJECT_NAME}" -f "${ROOT_DIR}/compose.yaml" up -d --no-deps --no-build --force-recreate backend
+"${COMPOSE_CMD[@]}" "${COMPOSE_ARGS[@]}" up -d --no-deps --no-build --force-recreate backend
 
 if wait_for_health "${HEALTH_URL}"; then
   echo "[update] Backend is healthy! (${LOCAL_SHA:0:7} -> ${REMOTE_SHA:0:7})"
@@ -269,7 +274,7 @@ if [ -n "${PREV_IMAGE_ID}" ]; then
   if [ -n "${TARGET_IMAGE}" ]; then
     echo "[update] Rolling back ${TARGET_IMAGE} to ${ROLLBACK_TAG}..." >&2
     "${ENGINE}" tag "${ROLLBACK_TAG}" "${TARGET_IMAGE}" >/dev/null 2>&1 || true
-    "${COMPOSE_CMD[@]}" -p "${PROJECT_NAME}" -f "${ROOT_DIR}/compose.yaml" up -d --no-deps --no-build --force-recreate backend || true
+    "${COMPOSE_CMD[@]}" "${COMPOSE_ARGS[@]}" up -d --no-deps --no-build --force-recreate backend || true
   fi
 fi
 

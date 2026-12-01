@@ -1,5 +1,4 @@
-# Optional overlay to run a bundled Authentik stack alongside compose.yaml:
-#   podman-compose -f compose.yaml -f compose.authentik.yaml up -d --build
+# Optional overlay for the bundled Authentik stack. Run ./deploy/compose/launch.sh --with-authentik from the repository root.
 services:
   authentik-db:
     image: docker.io/library/postgres:16-alpine
@@ -8,7 +7,7 @@ services:
       POSTGRES_DB: authentik
       POSTGRES_PASSWORD: ${AUTHENTIK_PG_PASS:-change-me-authentik-pg-pass}
     volumes:
-      - ./.deploy/authentik/pg:/var/lib/postgresql/data:z
+      - ../../.deploy/authentik/pg:/var/lib/postgresql/data:z
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U authentik -d authentik"]
       interval: 5s
@@ -33,9 +32,9 @@ services:
       - "9000:9000"
       - "9443:9443"
     volumes:
-      - ./.deploy/authentik/media:/media:z,U
-      - ./.deploy/authentik/templates:/templates:z,U
-      - ./deploy/authentik/blueprints:/blueprints/custom:ro,z
+      - ../../.deploy/authentik/media:/media:z,U
+      - ../../.deploy/authentik/templates:/templates:z,U
+      - ../authentik/blueprints:/blueprints/custom:ro,z
     depends_on:
       authentik-db:
         condition: service_healthy
@@ -63,9 +62,9 @@ services:
       no_proxy: localhost,127.0.0.1,::1,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,broker,redis,backend,authentik-server,authentik-db,host.containers.internal
       NO_PROXY: localhost,127.0.0.1,::1,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,broker,redis,backend,authentik-server,authentik-db,host.containers.internal
     volumes:
-      - ./.deploy/authentik/media:/media:z,U
-      - ./.deploy/authentik/templates:/templates:z,U
-      - ./deploy/authentik/blueprints:/blueprints/custom:ro,z
+      - ../../.deploy/authentik/media:/media:z,U
+      - ../../.deploy/authentik/templates:/templates:z,U
+      - ../authentik/blueprints:/blueprints/custom:ro,z
     depends_on:
       authentik-db:
         condition: service_healthy

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT_DIR="${SCRIPT_DIR}"
+ROOT_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 cd "${ROOT_DIR}"
 
 read_env_var() {
@@ -133,9 +133,9 @@ else
   exit 1
 fi
 
-COMPOSE_FILES=(-f "${ROOT_DIR}/compose.yaml")
+COMPOSE_ARGS=(--env-file "${ROOT_DIR}/.env" -f "${SCRIPT_DIR}/compose.yaml")
 if [ "${WITH_AUTHENTIK}" = "true" ]; then
-  COMPOSE_FILES+=(-f "${ROOT_DIR}/compose.authentik.yaml")
+  COMPOSE_ARGS+=(-f "${SCRIPT_DIR}/compose.authentik.yaml")
 fi
 
 UP_FLAGS=(-d)
@@ -147,7 +147,7 @@ fi
 
 echo "[launch] Project: ${PROJECT_NAME}"
 echo "[launch] Using: ${COMPOSE_CMD[*]}"
-"${COMPOSE_CMD[@]}" -p "${PROJECT_NAME}" "${COMPOSE_FILES[@]}" up "${UP_FLAGS[@]}"
+"${COMPOSE_CMD[@]}" -p "${PROJECT_NAME}" "${COMPOSE_ARGS[@]}" up "${UP_FLAGS[@]}"
 
 HEALTH_URL="$(resolve_health_url)"
 

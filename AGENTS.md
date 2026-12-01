@@ -37,7 +37,7 @@
   - `src/views/StewardView.vue`（`/steward` 管理员侧边栏控制台，按 Tab 拆分为 `components/steward/{LocksTab,AdaptersTab,AuditLogsTab,UsersTab,PolicyTab}.vue`）
   - `src/lib/api.ts`、`src/lib/adminApi.ts`、`src/stores/session.ts`
 - `tools/dummy-adapter/`：`dummy_adapter.py` 硬件模拟器，用于联调注册审批、MQTTS mTLS 上线、QoS 2 开锁及 token 轮换
-- `deploy/`：`deploy/emqx/`（EMQX 配置模板）与 `deploy/authentik/blueprints/locker.yaml`
+- `deploy/`：`compose/`（核心栈与可选内置 Authentik）、`quadlet/`（接入外部 Authentik 的 rootless Podman 单元）、`emqx/`（共享 EMQX 配置模板）与 `authentik/blueprints/locker.yaml`
 - `scripts/gen-certs.sh`：生成私有 CA、Broker、Backend 及示例 Adapter 证书；`scripts/gen-adapter-cert.sh`：为指定 `adapterId` 签发独立 mTLS 客户端证书
 
 ---
@@ -91,35 +91,41 @@ npm run build
 
 ### 容器栈编排（Podman Compose）
 
+以下命令以脚本默认项目名 `locker` 为例。已部署实例请沿用原项目名。
+
 ```bash
 # 首次生成 MQTTS mTLS 证书与环境变量
 ./scripts/gen-certs.sh ./.deploy/cert
 cp .env.example .env
 
 # 启动或全量重建全部服务
-uvx podman-compose up -d --build
+./deploy/compose/launch.sh
 
 # 仅重建并重启后端（含前端静态资源）容器
-uvx podman-compose up -d --build --no-deps --force-recreate backend
+uvx podman-compose --env-file "$PWD/.env" -p locker -f "$PWD/deploy/compose/compose.yaml" up -d --build --no-deps --force-recreate backend
 
 # 查看服务健康状态与后端日志
 podman ps --format "table {{.Names}}\t{{.Status}}"
-podman logs --tail 50 lockerbackend_backend_1
+podman logs --tail 50 locker_backend_1
 ```
 
 新增增量迁移（`migrations/000N_*.sql`）后，直接重建并重启后端容器即可在启动时自动应用迁移（建议先备份 `.deploy/data/locker.db*`）：
 
 ```bash
-uvx podman-compose up -d --build --no-deps --force-recreate backend
+uvx podman-compose --env-file "$PWD/.env" -p locker -f "$PWD/deploy/compose/compose.yaml" up -d --build --no-deps --force-recreate backend
 ```
 
 仅在本地测试环境需要彻底重置空库时，才清理 `.deploy/data/locker.db*`：
 
 ```bash
-podman rm -f lockerbackend_backend_1
+podman rm -f locker_backend_1
 rm -f .deploy/data/locker.db*
-uvx podman-compose up -d --build --no-deps --force-recreate backend
+uvx podman-compose --env-file "$PWD/.env" -p locker -f "$PWD/deploy/compose/compose.yaml" up -d --build --no-deps --force-recreate backend
 ```
+
+### 容器栈编排（Podman Quadlet）
+
+接入外部 Authentik 时可按 [Quadlet 部署指南](deploy/quadlet/README.md) 安装。单元由 `systemctl --user` 管理，后端更新使用 `locker-backend-image-build.service` 和 `locker-backend.service`。
 
 ### 联调 Dummy Adapter
 
@@ -130,5 +136,5 @@ uv run tools/dummy-adapter/dummy_adapter.py --adapter-id adapter-demo
 若高频自动化测试触发 Redis 限流，可按需清理限流键：
 
 ```bash
-podman exec lockerbackend_redis_1 sh -c 'redis-cli --scan --pattern "rl:*" | xargs -r redis-cli del'
+podman exec locker_redis_1 sh -c 'redis-cli --scan --pattern "rl:*" | xargs -r redis-cli del'
 ```

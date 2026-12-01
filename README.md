@@ -13,10 +13,16 @@
 - `deploy/emqx/`：EMQX 5.8 配置模板（8883 MQTTS mTLS + HTTP Auth/ACL 回调 + `$SYS` 上下线事件）
 - `deploy/authentik/blueprints/`：Authentik OIDC Blueprint 参考模板（初始化 `locker-admins` / `maker-members` 群组、`locker` OIDC 应用、Back-Channel Logout 与用户同步 Webhook）
 - `scripts/gen-certs.sh`：生成私有根 CA、Broker 服务端证书、后端客户端证书与示例 Adapter 客户端证书
-- `compose.yaml` / `Containerfile`：核心编排配置（仅包含 `redis`、`broker`、`backend`，默认对接外部已有 Authentik）
-- `compose.authentik.yaml`：可选叠加编排文件（用于在本地额外拉起 `authentik-db`、`authentik-server`、`authentik-worker`）
+- [deploy/compose/](deploy/compose/)：Compose 编排，支持核心服务和可选内置 Authentik
+- [deploy/quadlet/](deploy/quadlet/README.md)：Podman Quadlet 部署，由 systemd 管理核心服务，接入外部 Authentik
+- `Containerfile`：两种部署方式共用的后端与前端镜像构建文件
 
-## 快速启动（对接已有 Authentik）
+## 部署
+
+- [Podman Quadlet](deploy/quadlet/README.md) 使用 systemd 管理服务，接入外部 Authentik。
+- [Compose](deploy/compose/README.md) 支持外部 Authentik，也可以在本地一并启动内置 Authentik。
+
+### 共用配置
 
 1. 生成 MQTTS 证书（私有 CA + 服务端 + 客户端 mTLS 证书）并初始化 `.deploy/` 数据目录：
 
@@ -31,11 +37,12 @@ mkdir -p .deploy/data .deploy/redis .deploy/emqx
 cp .env.example .env
 ```
 
-重点确认以下项（修改 `VITE_*` 或 `AUTHENTIK_CLIENT_ID` 构建参数后需加 `--build` 重建 `backend` 镜像）：
+重点确认以下项（修改 `VITE_*` 或 `AUTHENTIK_CLIENT_ID` 后需重建后端镜像）：
 - `JWT_SECRET`
 - `AUTHENTIK_ISSUER` / `AUTHENTIK_CLIENT_ID` / `AUTHENTIK_CLIENT_SECRET` / `AUTHENTIK_API_TOKEN` / `AUTHENTIK_WEBHOOK_SECRET`
 - `VITE_AUTHENTIK_AUTHORIZE_URL` / `MQTT_PUBLIC_ENDPOINT`
-- 在已有 Authentik 中参考 [docs/authentik-setup.md](docs/authentik-setup.md)（及 [deploy/authentik/blueprints/locker.yaml](deploy/authentik/blueprints/locker.yaml)）创建 OAuth2 Provider 与 Application，并运行以下命令自动幂等配置用户同步 Webhook（可选同步更新 Back-Channel Logout 地址）：
+
+接入外部 Authentik 时，按 [Authentik 配置指南](docs/authentik-setup.md) 创建 OAuth2 Provider 与 Application，再运行以下命令配置用户同步 Webhook。也可同时更新 Back-Channel Logout 地址。
 
 ```bash
 python3 scripts/setup-authentik-webhook.py \
@@ -43,31 +50,12 @@ python3 scripts/setup-authentik-webhook.py \
   --backchannel-logout-url http://<authentik-reachable-backend>/api/auth/backchannel-logout
 ```
 
-> 注意：若宿主机设置了 `http_proxy`/`https_proxy`，请确保 Authentik 与后端容器的 `no_proxy` 包含 `host.containers.internal` 及内部服务名（`compose.yaml` 与 `compose.authentik.yaml` 已默认附加，独立部署 Authentik 时也需同步配置）。
+> 若宿主机设置了 `http_proxy`/`https_proxy`，请确保独立部署的 Authentik 容器在 `no_proxy` 中包含 `host.containers.internal` 及其访问后端所用的服务名。仓库里的后端和内置 Authentik 已附加所需的内部服务名。
 
-3. 拉起核心服务（`redis` + `broker` + `backend`，不启动内置 Authentik）：
+### 默认访问地址
 
-```bash
-docker compose up -d --build
-# Podman 环境可使用：
-# uvx podman-compose up -d --build
-```
-
-## 本地一体化启动（含可选内置 Authentik）
-
-如果当前环境没有外部 Authentik，需先准备 `.deploy/authentik/{pg,media,templates}` 目录并在 `.env` 中把 `AUTHENTIK_ISSUER`、`VITE_AUTHENTIK_AUTHORIZE_URL` 等指向 `http://localhost:9000/...`（同时设置 `AUTHENTIK_DISCOVERY_URL=http://authentik-server:9000/application/o/locker/.well-known/openid-configuration`），并叠加 `compose.authentik.yaml` 启动：
-
-```bash
-mkdir -p .deploy/authentik/pg .deploy/authentik/media .deploy/authentik/templates
-docker compose -f compose.yaml -f compose.authentik.yaml up -d --build
-# Podman 环境：
-# podman-compose -f compose.yaml -f compose.authentik.yaml up -d --build
-```
-
-本机默认入口：
 - **Maker 门禁控制台 / 后端 API**：`http://127.0.0.1:8080/`（健康检查：`http://127.0.0.1:8080/healthz`）
 - **EMQX 控制台**：`http://127.0.0.1:18083`（MQTTS 端口 `8883`）
-- **内置 Authentik 控制台（仅叠加 `compose.authentik.yaml` 时）**：`http://localhost:9000`（默认管理员 `akadmin`，初始密码见 `.env` 中 `AUTHENTIK_BOOTSTRAP_PASSWORD`）
 
 ## 运行测试（容器化 Rust 工具链）
 

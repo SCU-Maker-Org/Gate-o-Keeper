@@ -1,0 +1,31 @@
+[Unit]
+Description=LockerBackend EMQX
+
+[Container]
+Image=docker.io/emqx/emqx:5.8.9
+Network=locker.network
+NetworkAlias=broker
+Entrypoint=["/bin/bash","/etc/emqx-tmpl/entrypoint.sh"]
+EnvironmentFile=../../.env
+Environment=EMQX_NODE_NAME=${EMQX_NODE_NAME}
+PublishPort=${MQTTS_ADDR}:8883
+PublishPort=127.0.0.1:18083:18083
+Volume=../../.deploy/cert/ca.crt:/certs/ca.crt:ro,z
+Volume=../../.deploy/cert/broker.crt:/certs/broker.crt:ro,z
+Volume=../../.deploy/cert/broker.key:/certs/broker.key:ro,z,U
+Volume=../emqx/emqx.conf.tmpl:/etc/emqx-tmpl/emqx.conf.tmpl:ro,z
+Volume=../emqx/entrypoint.sh:/etc/emqx-tmpl/entrypoint.sh:ro,z
+Volume=../../.deploy/emqx:/opt/emqx/data:z,U
+HealthCmd=/opt/emqx/bin/emqx ctl status
+HealthInterval=5s
+HealthTimeout=5s
+HealthRetries=15
+Notify=healthy
+
+[Service]
+Environment=MQTTS_ADDR=0.0.0.0:8883
+Environment=EMQX_NODE_NAME=emqx@127.0.0.1
+EnvironmentFile=%E/locker/locker.env
+ExecStartPre=/usr/bin/test -n ${MQTTS_ADDR}
+Restart=on-failure
+TimeoutStartSec=180

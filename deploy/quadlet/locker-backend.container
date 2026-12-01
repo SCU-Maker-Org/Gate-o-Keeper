@@ -1,0 +1,34 @@
+[Unit]
+Description=LockerBackend web service
+Requires=locker-redis.service locker-broker.service
+After=locker-redis.service locker-broker.service
+
+[Container]
+Image=locker-backend-image.build
+Pull=never
+Network=locker.network
+NetworkAlias=backend
+EnvironmentFile=../../.env
+Environment=HTTP_ADDR=0.0.0.0:8080
+Environment=no_proxy=localhost,127.0.0.1,::1,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,broker,redis,backend,authentik-server,host.containers.internal
+Environment=NO_PROXY=localhost,127.0.0.1,::1,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,broker,redis,backend,authentik-server,host.containers.internal
+PublishPort=${HTTP_ADDR}:8080
+Volume=../../.deploy/data:/data:z
+Volume=../../.deploy/cert/ca.crt:/certs/ca.crt:ro,z
+Volume=../../.deploy/cert/backend.crt:/certs/backend.crt:ro,z
+Volume=../../.deploy/cert/backend.key:/certs/backend.key:ro,z
+HealthCmd=curl -fsS http://127.0.0.1:8080/healthz
+HealthInterval=10s
+HealthTimeout=5s
+HealthRetries=10
+Notify=healthy
+
+[Service]
+Environment=HTTP_ADDR=0.0.0.0:8080
+EnvironmentFile=%E/locker/locker.env
+ExecStartPre=/usr/bin/test -n ${HTTP_ADDR}
+Restart=on-failure
+TimeoutStartSec=180
+
+[Install]
+WantedBy=default.target

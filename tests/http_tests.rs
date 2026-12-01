@@ -849,6 +849,7 @@ async fn test_http_webhook_and_refresh_fail_closed() {
 
     // Refresh without sso_refresh_token must fail closed with 401
     let resp = app
+        .clone()
         .oneshot(
             Request::builder()
                 .method("POST")
@@ -861,6 +862,24 @@ async fn test_http_webhook_and_refresh_fail_closed() {
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+
+    // A shortened policy applies to sessions that predate the new config entry.
+    seed_user_session(&state, "sub_old", "Old session", &[], "ud_old", now - 2 * 86_400).await;
+    state.db.set_system_config_key("refresh_token_ttl_days", "1", now).await.unwrap();
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/refresh")
+                .header("x-requested-with", "fetch")
+                .header(header::COOKIE, "user_refresh_token=rt_ud_old")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(json_body(resp).await["message"], "refresh token expired");
 }
 
 fn openssl_sign_register(
@@ -1243,21 +1262,27 @@ async fn test_http_unlock_extreme_ts_admin_group_recompute_and_rotation_conflict
         .unwrap();
     assert_eq!(resp.status(), StatusCode::CONFLICT);
 
-    // 2.5) Updating accessTokenTtlMin validates bounds and persists in system_config
-    let resp = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/api/admin/config")
-                .header(header::AUTHORIZATION, format!("Bearer {admin_tok}"))
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(r#"{"accessTokenTtlMin":0}"#))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    // Validate token lifetime bounds and persist a fractional-second command timeout.
+    for invalid in [
+        r#"{"accessTokenTtlMin":0}"#,
+        r#"{"refreshTokenTtlDays":0}"#,
+        r#"{"refreshTokenTtlDays":366}"#,
+    ] {
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/admin/config")
+                    .header(header::AUTHORIZATION, format!("Bearer {admin_tok}"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(invalid))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    }
 
     let resp = app
         .clone()
@@ -1267,7 +1292,9 @@ async fn test_http_unlock_extreme_ts_admin_group_recompute_and_rotation_conflict
                 .uri("/api/admin/config")
                 .header(header::AUTHORIZATION, format!("Bearer {admin_tok}"))
                 .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(r#"{"accessTokenTtlMin":120}"#))
+                .body(Body::from(
+                    r#"{"accessTokenTtlMin":120,"refreshTokenTtlDays":14,"commandTimeoutMs":1250}"#,
+                ))
                 .unwrap(),
         )
         .await
@@ -1275,6 +1302,8 @@ async fn test_http_unlock_extreme_ts_admin_group_recompute_and_rotation_conflict
     assert_eq!(resp.status(), StatusCode::OK);
     let body = json_body(resp).await;
     assert_eq!(body["data"]["accessTokenTtlMin"], 120);
+    assert_eq!(body["data"]["refreshTokenTtlDays"], 14);
+    assert_eq!(body["data"]["commandTimeoutMs"], 1250);
 
     // 3) Updating adminGroups immediately recomputes users.role
     let resp = app

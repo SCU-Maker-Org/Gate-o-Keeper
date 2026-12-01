@@ -41,6 +41,8 @@ pub struct UserDeviceRow {
     pub refresh_token_hash: String,
     #[serde(skip_serializing)]
     pub refresh_family_id: String,
+    #[serde(skip)]
+    pub refresh_session_started_at: Option<i64>,
     pub last_ip: String,
     pub status: DeviceStatus,
     pub created_at: i64,
@@ -333,7 +335,7 @@ impl Db {
             let updated = sqlx::query_as::<_, UserDeviceRow>(
                 "UPDATE user_devices
                  SET device_name = ?, sso_sid = ?, sso_refresh_token = ?, refresh_token_hash = ?,
-                     last_ip = ?, last_active_at = ?
+                     last_ip = ?, last_active_at = ?, refresh_session_started_at = ?
                  WHERE user_id = ? AND device_id = ? AND status = 'online'
                  RETURNING *",
             )
@@ -342,6 +344,7 @@ impl Db {
             .bind(params.sso_refresh_token)
             .bind(params.refresh_hash)
             .bind(params.ip)
+            .bind(params.now)
             .bind(params.now)
             .bind(params.user_id)
             .bind(params.device_id)
@@ -429,12 +432,13 @@ impl Db {
         }
     }
 
-    pub async fn mark_device_expired(&self, device_id: &str) -> AppResult<()> {
+    pub async fn mark_device_expired(&self, device_id: &str, refresh_hash: &str) -> AppResult<()> {
         sqlx::query(
             "UPDATE user_devices SET status = 'expired', sso_refresh_token = NULL
-             WHERE id = ? AND status = 'online'",
+             WHERE id = ? AND refresh_token_hash = ? AND status = 'online'",
         )
         .bind(device_id)
+        .bind(refresh_hash)
         .execute(&self.pool)
         .await?;
         Ok(())

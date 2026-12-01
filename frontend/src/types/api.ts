@@ -153,6 +153,7 @@ export interface SystemConfig {
   commandTimeoutMs: number
   maxDevicesPerUser: number
   accessTokenTtlMin: number
+  refreshTokenTtlDays: number
   auditRetentionDays: number
   offlineUnknownSec: number
   stateReportPeriodSec: number

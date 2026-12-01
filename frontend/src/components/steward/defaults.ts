@@ -21,6 +21,7 @@ export function defaultSystemConfig(): SystemConfig {
     commandTimeoutMs: 10000,
     maxDevicesPerUser: 3,
     accessTokenTtlMin: 15,
+    refreshTokenTtlDays: 7,
     auditRetentionDays: 90,
     offlineUnknownSec: 300,
     stateReportPeriodSec: 60,

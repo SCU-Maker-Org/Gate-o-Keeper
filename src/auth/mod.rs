@@ -28,8 +28,6 @@ pub use oidc::{
 
 /// Default lifetime of a user access token, in seconds (15 minutes).
 pub const ACCESS_TOKEN_TTL_SEC: i64 = 900;
-/// Lifetime of a user refresh token, in seconds.
-pub const REFRESH_TOKEN_TTL_SEC: i64 = 7 * 86_400;
 /// Minimum interval between `user_devices.last_active_at` writes.
 pub(super) const DEVICE_ACTIVITY_UPDATE_SEC: i64 = 30;
 /// Clock skew allowed while validating OIDC tokens.

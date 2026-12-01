@@ -2,7 +2,7 @@ use crate::auth::{
     fetch_authentik_user_by_pk, fetch_authentik_users_list, generate_random_token, hash_token,
     issue_access_token_with_ttl, jwt_revocation_ttl_sec, refresh_authentik_oidc_profile,
     verify_authentik_code_and_get_profile, verify_backchannel_logout_token, AuthentikApiUser,
-    BackChannelLogoutClaims, OidcRefreshFailure, REFRESH_TOKEN_TTL_SEC,
+    BackChannelLogoutClaims, OidcRefreshFailure,
 };
 use crate::domain::{AuditActorType, AuditResult, DeviceStatus, UserRole, UserStatus};
 use crate::error::{AppError, AppResult, ErrorCode};
@@ -25,6 +25,7 @@ pub struct AuthSessionTokens {
     pub expires_in: i64,
     pub device_session_id: String,
     pub raw_refresh_token: String,
+    pub refresh_expires_in: i64,
 }
 
 #[derive(Debug)]
@@ -90,7 +91,7 @@ fn issue_session_tokens(
     role: UserRole,
     raw_refresh_token: String,
     ttl_sec: i64,
-    _req_id: &str,
+    refresh_expires_in: i64,
     now: i64,
 ) -> AppResult<AuthSessionTokens> {
     let (access_token, exp) =
@@ -100,6 +101,7 @@ fn issue_session_tokens(
         expires_in: (exp - now).max(0),
         device_session_id: device_id.to_owned(),
         raw_refresh_token,
+        refresh_expires_in,
     })
 }
 
@@ -155,7 +157,7 @@ async fn disable_and_revoke_user(state: &AppState, user_id: &str, now: i64) -> A
 pub async fn sso_exchange(
     state: &AppState,
     ip: &str,
-    req_id: &str,
+    _req_id: &str,
     input: SsoExchangeInput<'_>,
 ) -> AppResult<AuthSessionTokens> {
     let code = input.code.trim();
@@ -268,7 +270,7 @@ pub async fn sso_exchange(
         user.role,
         raw_refresh,
         access_ttl_sec,
-        req_id,
+        cfg.refresh_token_ttl_days * 86_400,
         now,
     )
 }
@@ -331,7 +333,7 @@ async fn refresh_authentik_session_and_sync(
 pub async fn refresh_session(
     state: &AppState,
     ip: &str,
-    req_id: &str,
+    _req_id: &str,
     raw_refresh: &str,
 ) -> AppResult<AuthSessionTokens> {
     let cfg = state.db.get_system_config().await?;
@@ -370,8 +372,15 @@ pub async fn refresh_session(
         }
     }
 
-    if now.saturating_sub(device.created_at) > REFRESH_TOKEN_TTL_SEC {
-        state.db.mark_device_expired(&device.id).await?;
+    let session_start = device
+        .refresh_session_started_at
+        .unwrap_or(device.created_at);
+    let refresh_ttl_sec = cfg.refresh_token_ttl_days * 86_400;
+    let remaining_sec = session_start
+        .saturating_add(refresh_ttl_sec)
+        .saturating_sub(now);
+    if remaining_sec <= 0 {
+        state.db.mark_device_expired(&device.id, &old_hash).await?;
         return Err(AppError::unauthorized("refresh token expired"));
     }
 
@@ -393,14 +402,9 @@ pub async fn refresh_session(
             AppError::unauthorized("missing SSO refresh token; re-authentication required")
         })?;
 
-    let (user, rotated_sso_rt) = refresh_authentik_session_and_sync(
-        state,
-        &device,
-        &user,
-        sso_rt,
-        revocation_ttl_sec,
-    )
-    .await?;
+    let (user, rotated_sso_rt) =
+        refresh_authentik_session_and_sync(state, &device, &user, sso_rt, revocation_ttl_sec)
+            .await?;
     let next_sso_refresh_token = rotated_sso_rt.or_else(|| device.sso_refresh_token.clone());
 
     let new_raw_refresh = generate_random_token();
@@ -429,7 +433,7 @@ pub async fn refresh_session(
 
     state
         .redis
-        .mark_refresh_token_used(&old_hash, &device.id, REFRESH_TOKEN_TTL_SEC as u64)
+        .mark_refresh_token_used(&old_hash, &device.id, refresh_ttl_sec as u64)
         .await?;
 
     let access_ttl_sec = cfg.access_token_ttl_min.max(1) * 60;
@@ -440,7 +444,7 @@ pub async fn refresh_session(
         user.role,
         new_raw_refresh,
         access_ttl_sec,
-        req_id,
+        remaining_sec,
         now,
     )
 }

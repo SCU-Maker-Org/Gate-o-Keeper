@@ -8,6 +8,7 @@ pub struct UpdateConfigInput {
     pub command_timeout_ms: Option<u64>,
     pub max_devices_per_user: Option<i64>,
     pub access_token_ttl_min: Option<i64>,
+    pub refresh_token_ttl_days: Option<i64>,
     pub audit_retention_days: Option<i64>,
     pub offline_unknown_sec: Option<i64>,
     pub state_report_period_sec: Option<i64>,
@@ -90,6 +91,14 @@ pub async fn update_config(
         10_080,
         "accessTokenTtlMin",
         "access_token_ttl_min",
+        &mut updates,
+    )?;
+    validate_range(
+        input.refresh_token_ttl_days,
+        1,
+        365,
+        "refreshTokenTtlDays",
+        "refresh_token_ttl_days",
         &mut updates,
     )?;
     validate_range(

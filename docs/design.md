@@ -18,7 +18,7 @@
 ### 四条核心链路
 
 1. **用户开锁**：进入门禁控制台 → 完成 Authentik 登录并用 `POST /api/auth/sso-exchange` 换取双 Token（同步拉取 `groups`）→ 点击开锁时前端生成随机 `nonce`（UUID）与 `ts` 调用 `POST /api/unlock`（时间窗校验 + Redis `SET NX` 判重防重放），校验门锁适配器所属 **Authentik 群组规则**与并发互斥后下发 MQTT `unlock`（`QoS 2, retain=false`）→ 10s 内等待硬件 `result` 并落审计（默认保留 90 天可调）。
-2. **用户认证、多端并发与 JWT 吊销**：15 分钟无状态 `accessToken`（JWT，配合 Redis **JWT 吊销列表**即时失效）+ 7 天 `refreshToken`（`httpOnly` Cookie，刷新即轮换）。单用户默认最多同时在线 **3 台设备**，超限时按 `last_active_at` 淘汰最久未访问设备（LRU），被踢端下次请求立即返回 `DEVICE_KICKED`；Authentik 侧触发登出/吊销时通过 `POST /api/auth/backchannel-logout` 写入吊销列表，本地会话即时失效。
+2. **用户认证、多端并发与 JWT 吊销**：15 分钟无状态 `accessToken`（JWT，配合 Redis **JWT 吊销列表**即时失效）+ 默认 7 天的 `refreshToken`（`httpOnly` Cookie，刷新即轮换）。单用户默认最多同时在线 **3 台设备**，超限时按 `last_active_at` 淘汰最久未访问设备（LRU），被踢端下次请求立即返回 `DEVICE_KICKED`；Authentik 侧触发登出/吊销时通过 `POST /api/auth/backchannel-logout` 写入吊销列表，本地会话即时失效。
 3. **Adapter 接入与保活（TOFU + MQTTS 证书）**：设备首次自生成高熵 `adapter_token` 调 `POST /api/adapter/register` 进入 `pending` → 管理员核对硬件指纹审批（已审批/吊销禁止重注册覆盖）→ 设备携带 **MQTTS 证书**与 `clientId=username=adapterId`、`password=adapter_token` 直连 `mqtts://{host}:8883`（`cleanStart=true, keepAlive=30s` + LWT 遗嘱感知上下线），EMQX 通过内部 Auth/ACL Hook 严格隔离单设备 Topic → 在线按 `tokenRefreshInterval` 平滑轮换凭据。
 4. **门锁状态回传**：变化立即上报 + 重连发 `snapshot=true` + 60s 周期兜底。开锁指令回执**不改写**开合状态；Adapter 离线超 5 分钟对外展示 `unknown`（保留最后上报时间），在线超 2 个周期无更新标 `stale=true`。
 
@@ -88,7 +88,7 @@ flowchart LR
 | Token 类型 | 使用方 | 传输载体 | 有效期 | 服务端存储与失效方式 |
 | --- | --- | --- | --- | --- |
 | `user_access_token` | 用户 / 管理面板 | `Authorization: Bearer` | 15 分钟 | 无状态 JWT（含 `jti` / `deviceSessionId`）+ Redis 吊销列表（TTL ≤ 15 分钟） |
-| `user_refresh_token` | 用户 / 管理面板 | `httpOnly; Secure; SameSite=Lax` Cookie | 7 天 | 数据库/Redis 存 hash；每次刷新轮换，重放即吊销全家族 |
+| `user_refresh_token` | 用户 / 管理面板 | `httpOnly; Secure; SameSite=Lax` Cookie | 默认 7 天，系统策略可设 1–365 天，从最近一次登录起算 | 数据库/Redis 存 hash；每次刷新轮换，重放即吊销全家族 |
 | `adapter_token` | Adapter 网关 | 注册与状态查询走 HTTPS；长连作为 MQTT `password` | 长期有效，在线定期轮换 | 存 hash（含轮换过渡期 `pending_token_hash`）；吊销即失效并踢下线 |
 
 > 用户侧与设备侧 token 使用独立签名密钥与校验链路，严禁混用。
@@ -252,7 +252,7 @@ Adapter 向 `adapter/{adapterId}/state` 上报门锁状态的四种时机（`QoS
 | `POST /api/admin/adapters/{id}/refresh-state` | 下发 `query_state`，强制刷新门锁适配器状态 |
 | `GET /api/admin/users`、`POST /api/admin/users/{id}/kick` | 用户列表查询 / 强制踢出用户全部在线会话（用户角色与启停状态由 Authentik 单一事实源经 OIDC/Webhook/Core API 同步，不提供本地修改接口） |
 | `GET /api/admin/audit-logs` | 审计日志查询（支持时间、操作人、门锁、结果筛选与导出） |
-| `GET /api/admin/config`、`POST /api/admin/config` | 查询 / 更新系统配置（`unlockReplayWindowSec`、`commandTimeoutMs`、`maxDevicesPerUser`、`auditRetentionDays`（默认 90 天）、`stateReportPeriodSec`（保存后推送至在线设备）、`adminGroups` 等；调小并发上限立即踢出超限设备） |
+| `GET /api/admin/config`、`POST /api/admin/config` | 查询 / 更新系统配置（`unlockReplayWindowSec`、`commandTimeoutMs`（管理台以秒输入，支持三位小数）、`refreshTokenTtlDays`、`maxDevicesPerUser`、`auditRetentionDays`（默认 90 天）、`stateReportPeriodSec`（保存后推送至在线设备）、`adminGroups` 等；调小并发上限立即踢出超限设备） |
 
 #### 内部 Broker 回调接口（独立内网监听端口 `INTERNAL_HTTP_ADDR`，默认 `8081`，不对宿主机映射，使用 `INTERNAL_MQTT_SECRET` 鉴权）
 

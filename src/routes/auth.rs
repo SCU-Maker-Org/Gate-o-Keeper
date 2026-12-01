@@ -1,4 +1,3 @@
-use crate::auth::REFRESH_TOKEN_TTL_SEC;
 use crate::error::{ApiEnvelope, AppError, AppResult};
 use crate::routes::{extract_request_id, AuthContext, ClientIp};
 use crate::services::auth::{
@@ -91,7 +90,7 @@ fn token_response(tokens: AuthSessionTokens, cookie_secure: bool, req_id: String
     let cookie = build_refresh_cookie(
         tokens.raw_refresh_token,
         cookie_secure,
-        REFRESH_TOKEN_TTL_SEC,
+        tokens.refresh_expires_in,
     );
     let jar = CookieJar::new().add(cookie);
 

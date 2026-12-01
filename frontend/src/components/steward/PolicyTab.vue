@@ -33,9 +33,10 @@ const RATE_LIMIT_META: {
 
 const securityForm = reactive({
   unlockReplayWindowSec: 60,
-  commandTimeoutMs: 10000,
+  commandTimeoutSec: 10,
   maxDevicesPerUser: 3,
   accessTokenTtlMin: 15,
+  refreshTokenTtlDays: 7,
 })
 const adminGroupsInput = ref('locker-admins')
 
@@ -49,9 +50,10 @@ const rateLimitsForm = ref<RateLimitConfig>(defaultRateLimits())
 
 function syncSecurityForm(cfg: SystemConfig) {
   securityForm.unlockReplayWindowSec = cfg.unlockReplayWindowSec
-  securityForm.commandTimeoutMs = cfg.commandTimeoutMs
+  securityForm.commandTimeoutSec = cfg.commandTimeoutMs / 1000
   securityForm.maxDevicesPerUser = cfg.maxDevicesPerUser
   securityForm.accessTokenTtlMin = cfg.accessTokenTtlMin
+  securityForm.refreshTokenTtlDays = cfg.refreshTokenTtlDays
   adminGroupsInput.value = cfg.adminGroups.join(', ')
 }
 
@@ -92,9 +94,10 @@ async function handleSaveSecurityPolicy() {
   await saveConfigPatch(
     {
       unlockReplayWindowSec: Number(securityForm.unlockReplayWindowSec),
-      commandTimeoutMs: Number(securityForm.commandTimeoutMs),
+      commandTimeoutMs: Math.round(securityForm.commandTimeoutSec * 1000),
       maxDevicesPerUser: Number(securityForm.maxDevicesPerUser),
       accessTokenTtlMin: Number(securityForm.accessTokenTtlMin),
+      refreshTokenTtlDays: Number(securityForm.refreshTokenTtlDays),
       adminGroups: splitCommaList(adminGroupsInput.value),
     },
     syncSecurityForm,
@@ -153,13 +156,14 @@ async function handleSaveRateLimits() {
           />
         </div>
         <div class="field">
-          <label for="cfg-timeout">开锁指令超时毫秒（1000–60000）</label>
+          <label for="cfg-timeout">开锁指令超时（秒，1–60，最多三位小数）</label>
           <input
             id="cfg-timeout"
-            v-model.number="securityForm.commandTimeoutMs"
+            v-model.number="securityForm.commandTimeoutSec"
             type="number"
-            min="1000"
-            max="60000"
+            min="1"
+            max="60"
+            step="0.001"
             class="input"
             required
           />
@@ -177,13 +181,25 @@ async function handleSaveRateLimits() {
           />
         </div>
         <div class="field">
-          <label for="cfg-jwt-ttl">登录令牌有效期分钟数（1–10080，默认 15）</label>
+          <label for="cfg-jwt-ttl">访问令牌有效期分钟数（1–10080，默认 15）</label>
           <input
             id="cfg-jwt-ttl"
             v-model.number="securityForm.accessTokenTtlMin"
             type="number"
             min="1"
             max="10080"
+            class="input"
+            required
+          />
+        </div>
+        <div class="field">
+          <label for="cfg-refresh-ttl">刷新令牌有效期（天，1–365，默认 7）</label>
+          <input
+            id="cfg-refresh-ttl"
+            v-model.number="securityForm.refreshTokenTtlDays"
+            type="number"
+            min="1"
+            max="365"
             class="input"
             required
           />

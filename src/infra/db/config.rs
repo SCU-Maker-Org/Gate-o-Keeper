@@ -50,6 +50,9 @@ impl Db {
                 "access_token_ttl_min" => {
                     cfg.access_token_ttl_min = serde_json::from_str(&v).map_err(parse_err)?;
                 }
+                "refresh_token_ttl_days" => {
+                    cfg.refresh_token_ttl_days = serde_json::from_str(&v).map_err(parse_err)?;
+                }
                 "audit_retention_days" => {
                     cfg.audit_retention_days = serde_json::from_str(&v).map_err(parse_err)?;
                 }

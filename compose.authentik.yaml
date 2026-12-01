@@ -6,7 +6,7 @@ services:
     environment:
       POSTGRES_USER: authentik
       POSTGRES_DB: authentik
-      POSTGRES_PASSWORD: ${AUTHENTIK_PG_PASS}
+      POSTGRES_PASSWORD: ${AUTHENTIK_PG_PASS:-change-me-authentik-pg-pass}
     volumes:
       - ./.deploy/authentik/pg:/var/lib/postgresql/data:z
     healthcheck:
@@ -19,14 +19,14 @@ services:
     image: ghcr.io/goauthentik/server:2026.8.6
     command: server
     environment:
-      AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY}
+      AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:-change-me-authentik-secret-key-50-chars-minimum}
       AUTHENTIK_POSTGRESQL__HOST: authentik-db
       AUTHENTIK_POSTGRESQL__NAME: authentik
       AUTHENTIK_POSTGRESQL__USER: authentik
-      AUTHENTIK_POSTGRESQL__PASSWORD: ${AUTHENTIK_PG_PASS}
+      AUTHENTIK_POSTGRESQL__PASSWORD: ${AUTHENTIK_PG_PASS:-change-me-authentik-pg-pass}
       AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
       AUTHENTIK_DISABLE_STARTUP_ANALYTICS: "true"
-      AUTHENTIK_WEBHOOK_SECRET: ${AUTHENTIK_WEBHOOK_SECRET:-${INTERNAL_MQTT_SECRET}}
+      AUTHENTIK_WEBHOOK_SECRET: ${AUTHENTIK_WEBHOOK_SECRET:-${INTERNAL_MQTT_SECRET:-dev-internal-mqtt-secret}}
     ports:
       - "9000:9000"
       - "9443:9443"
@@ -47,17 +47,17 @@ services:
     image: ghcr.io/goauthentik/server:2026.8.6
     command: worker
     environment:
-      AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY}
+      AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:-change-me-authentik-secret-key-50-chars-minimum}
       AUTHENTIK_POSTGRESQL__HOST: authentik-db
       AUTHENTIK_POSTGRESQL__NAME: authentik
       AUTHENTIK_POSTGRESQL__USER: authentik
-      AUTHENTIK_POSTGRESQL__PASSWORD: ${AUTHENTIK_PG_PASS}
-      AUTHENTIK_BOOTSTRAP_PASSWORD: ${AUTHENTIK_BOOTSTRAP_PASSWORD}
-      AUTHENTIK_BOOTSTRAP_EMAIL: ${AUTHENTIK_BOOTSTRAP_EMAIL}
-      AUTHENTIK_BOOTSTRAP_TOKEN: ${AUTHENTIK_BOOTSTRAP_TOKEN}
+      AUTHENTIK_POSTGRESQL__PASSWORD: ${AUTHENTIK_PG_PASS:-change-me-authentik-pg-pass}
+      AUTHENTIK_BOOTSTRAP_PASSWORD: ${AUTHENTIK_BOOTSTRAP_PASSWORD:-change-me-admin-password}
+      AUTHENTIK_BOOTSTRAP_EMAIL: ${AUTHENTIK_BOOTSTRAP_EMAIL:-admin@localhost.localdomain}
+      AUTHENTIK_BOOTSTRAP_TOKEN: ${AUTHENTIK_BOOTSTRAP_TOKEN:-change-me-authentik-bootstrap-api-token}
       AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
       AUTHENTIK_DISABLE_STARTUP_ANALYTICS: "true"
-      AUTHENTIK_WEBHOOK_SECRET: ${AUTHENTIK_WEBHOOK_SECRET:-${INTERNAL_MQTT_SECRET}}
+      AUTHENTIK_WEBHOOK_SECRET: ${AUTHENTIK_WEBHOOK_SECRET:-${INTERNAL_MQTT_SECRET:-dev-internal-mqtt-secret}}
     volumes:
       - ./.deploy/authentik/media:/media:z,U
       - ./.deploy/authentik/templates:/templates:z,U

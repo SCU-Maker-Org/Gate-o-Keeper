@@ -25,15 +25,16 @@ mkdir -p .deploy/data .deploy/redis .deploy/emqx
 ./scripts/gen-certs.sh ./.deploy/cert
 ```
 
-2. 准备 `.env` 环境变量（填写实际密钥与已有 Authentik 参数）：
+2. 准备 `.env` 环境变量（仓库提供两套模板：日常部署直接复制精简版 `.env.example`，未配置项自动走默认值；如需调整端口、证书路径或内部密钥等高级参数，可参考完整版 [.env.full.example](.env.full.example)）：
 
 ```bash
 cp .env.example .env
 ```
 
-重点确认以下项（修改 `VITE_*` 构建参数后需加 `--build` 重建 `backend` 镜像）：
+重点确认以下项（修改 `VITE_*` 或 `AUTHENTIK_CLIENT_ID` 构建参数后需加 `--build` 重建 `backend` 镜像）：
+- `JWT_SECRET`
 - `AUTHENTIK_ISSUER` / `AUTHENTIK_CLIENT_ID` / `AUTHENTIK_CLIENT_SECRET` / `AUTHENTIK_API_TOKEN`
-- `VITE_AUTHENTIK_AUTHORIZE_URL` / `VITE_AUTHENTIK_CLIENT_ID`
+- `VITE_AUTHENTIK_AUTHORIZE_URL` / `MQTT_PUBLIC_ENDPOINT`
 - 在已有 Authentik 中参考 [deploy/authentik/blueprints/locker.yaml](deploy/authentik/blueprints/locker.yaml) 创建 OAuth2 Provider、Application 与 Webhook，并将回调地址 `redirect_uris`、`logout_uri`、`webhook_url` 改为已有 Authentik 可访问的后端地址。
 
 3. 拉起核心服务（`redis` + `broker` + `backend`，不启动内置 Authentik）：

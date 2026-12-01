@@ -154,6 +154,28 @@ fn test_error_codes_and_http_status_mapping() {
 
 #[test]
 fn test_config_defaults_and_jwt_issue() {
+    let defaulted_keys = [
+        "HTTP_ADDR",
+        "INTERNAL_HTTP_ADDR",
+        "DATABASE_URL",
+        "REDIS_URL",
+        "MQTT_HOST",
+        "MQTT_PORT",
+        "MQTT_CLIENT_ID",
+        "MQTT_USERNAME",
+        "MQTT_PASSWORD",
+        "MQTT_CA_CERT",
+        "MQTT_CLIENT_CERT",
+        "MQTT_CLIENT_KEY",
+        "MQTT_BROKER_API_URL",
+        "MQTT_BROKER_API_KEY",
+        "MQTT_BROKER_API_SECRET",
+        "INTERNAL_MQTT_SECRET",
+        "AUTHENTIK_ADMIN_GROUPS",
+    ];
+    for key in defaulted_keys {
+        std::env::set_var(key, "");
+    }
     std::env::set_var("JWT_SECRET", "too-short");
     std::env::set_var("STATIC_DIR", "/app/static");
     std::env::set_var("AUTHENTIK_ISSUER", "http://localhost:9000/application/o/locker/");
@@ -166,6 +188,30 @@ fn test_config_defaults_and_jwt_issue() {
         cfg.static_dir.as_deref(),
         Some(std::path::Path::new("/app/static"))
     );
+    assert_eq!(cfg.http_addr, "0.0.0.0:8080");
+    assert_eq!(cfg.internal_http_addr, "0.0.0.0:8081");
+    assert_eq!(cfg.database_url, "sqlite:///data/locker.db?mode=rwc");
+    assert_eq!(cfg.redis_url, "redis://127.0.0.1:6379");
+    assert_eq!(cfg.mqtt_host, "broker");
+    assert_eq!(cfg.mqtt_port, 8883);
+    assert_eq!(cfg.mqtt_client_id, "locker-backend");
+    assert_eq!(cfg.mqtt_username, "locker-backend");
+    assert_eq!(cfg.mqtt_password, "backend-internal-mqtt-secret");
+    assert_eq!(cfg.mqtt_ca_cert, std::path::Path::new("/certs/ca.crt"));
+    assert_eq!(
+        cfg.mqtt_client_cert,
+        std::path::Path::new("/certs/backend.crt")
+    );
+    assert_eq!(
+        cfg.mqtt_client_key,
+        std::path::Path::new("/certs/backend.key")
+    );
+    assert_eq!(cfg.mqtt_broker_api_url, "http://broker:18083/api/v5");
+    assert_eq!(cfg.mqtt_broker_api_key, "locker-emqx-api-key");
+    assert_eq!(cfg.mqtt_broker_api_secret, "locker-emqx-api-secret");
+    assert_eq!(cfg.internal_mqtt_secret, "dev-internal-mqtt-secret");
+    assert_eq!(cfg.authentik_webhook_secret, "dev-internal-mqtt-secret");
+    assert_eq!(cfg.authentik_admin_groups, vec!["locker-admins".to_string()]);
 
     let now = 1_763_164_740;
     let (tok, exp) = issue_access_token(
@@ -207,7 +253,10 @@ fn test_config_defaults_and_jwt_issue() {
         "INTERNAL_MQTT_SECRET",
         "AUTHENTIK_API_TOKEN",
         "AUTHENTIK_BOOTSTRAP_TOKEN",
-    ] {
+    ]
+    .into_iter()
+    .chain(defaulted_keys)
+    {
         std::env::remove_var(key);
     }
 }

@@ -52,6 +52,13 @@ impl AppConfig {
     pub fn from_env() -> anyhow::Result<Self> {
         let _ = dotenvy::dotenv();
 
+        let read_non_empty = |key: &str| -> Option<String> {
+            env::var(key)
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        };
+
         let parse_csv = |key: &str| -> Vec<String> {
             env::var(key)
                 .unwrap_or_default()
@@ -74,9 +81,8 @@ impl AppConfig {
         };
 
         let read_secret_or_warn = |key: &str, min_len: usize, dev_fallback: &str| -> String {
-            match env::var(key) {
-                Ok(v) if !v.trim().is_empty() => {
-                    let trimmed = v.trim().to_string();
+            match read_non_empty(key) {
+                Some(trimmed) => {
                     if trimmed.len() < min_len {
                         tracing::warn!(
                             key,
@@ -86,7 +92,7 @@ impl AppConfig {
                     }
                     trimmed
                 }
-                _ => {
+                None => {
                     tracing::warn!(
                         key,
                         "secret environment variable is not set; using insecure development default"
@@ -96,15 +102,9 @@ impl AppConfig {
             }
         };
 
-        let discovery = env::var("AUTHENTIK_DISCOVERY_URL")
-            .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
+        let discovery = read_non_empty("AUTHENTIK_DISCOVERY_URL");
 
-        let authentik_issuer = env::var("AUTHENTIK_ISSUER")
-            .map(|s| s.trim().to_string())
-            .ok()
-            .filter(|s| !s.is_empty())
+        let authentik_issuer = read_non_empty("AUTHENTIK_ISSUER")
             .unwrap_or_else(|| "https://id.example.com/application/o/locker/".into());
 
         let validate_oidc_scheme = |key: &str, url: &str| -> anyhow::Result<()> {
@@ -127,21 +127,13 @@ impl AppConfig {
             validate_oidc_scheme("AUTHENTIK_DISCOVERY_URL", d)?;
         }
 
-        let authentik_api_base_url = env::var("AUTHENTIK_API_BASE_URL")
-            .ok()
-            .map(|s| s.trim().trim_end_matches('/').to_string())
+        let authentik_api_base_url = read_non_empty("AUTHENTIK_API_BASE_URL")
+            .map(|s| s.trim_end_matches('/').to_string())
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| {
                 let source = discovery.as_deref().unwrap_or(&authentik_issuer);
                 derive_origin_url(source, "http://authentik-server:9000")
             });
-
-        let read_non_empty = |key: &str| -> Option<String> {
-            env::var(key)
-                .ok()
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-        };
 
         let authentik_api_token = match read_non_empty("AUTHENTIK_API_TOKEN")
             .or_else(|| read_non_empty("AUTHENTIK_BOOTSTRAP_TOKEN"))
@@ -161,18 +153,11 @@ impl AppConfig {
         let authentik_webhook_secret = read_non_empty("AUTHENTIK_WEBHOOK_SECRET")
             .unwrap_or_else(|| internal_mqtt_secret.clone());
 
-        let authentik_client_id = env::var("AUTHENTIK_CLIENT_ID")
-            .ok()
-            .or_else(|| env::var("VITE_AUTHENTIK_CLIENT_ID").ok())
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
+        let authentik_client_id = read_non_empty("AUTHENTIK_CLIENT_ID")
+            .or_else(|| read_non_empty("VITE_AUTHENTIK_CLIENT_ID"))
             .unwrap_or_else(|| "locker-client-id".into());
 
-        let static_dir = env::var("STATIC_DIR")
-            .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .map(PathBuf::from);
+        let static_dir = read_non_empty("STATIC_DIR").map(PathBuf::from);
 
         let admin_groups = {
             let g = parse_csv("AUTHENTIK_ADMIN_GROUPS");
@@ -184,12 +169,13 @@ impl AppConfig {
         };
 
         Ok(Self {
-            http_addr: env::var("HTTP_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".into()),
-            internal_http_addr: env::var("INTERNAL_HTTP_ADDR")
-                .unwrap_or_else(|_| "0.0.0.0:8081".into()),
-            database_url: env::var("DATABASE_URL")
-                .unwrap_or_else(|_| "sqlite:///data/locker.db?mode=rwc".into()),
-            redis_url: env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6379".into()),
+            http_addr: read_non_empty("HTTP_ADDR").unwrap_or_else(|| "0.0.0.0:8080".into()),
+            internal_http_addr: read_non_empty("INTERNAL_HTTP_ADDR")
+                .unwrap_or_else(|| "0.0.0.0:8081".into()),
+            database_url: read_non_empty("DATABASE_URL")
+                .unwrap_or_else(|| "sqlite:///data/locker.db?mode=rwc".into()),
+            redis_url: read_non_empty("REDIS_URL")
+                .unwrap_or_else(|| "redis://127.0.0.1:6379".into()),
             jwt_secret: read_secret_or_warn(
                 "JWT_SECRET",
                 32,
@@ -209,31 +195,37 @@ impl AppConfig {
             authentik_admin_groups: admin_groups,
             backchannel_logout_allowed_ips: parse_ips("BACKCHANNEL_LOGOUT_ALLOWED_IPS")?,
             trusted_proxies: parse_ips("TRUSTED_PROXIES")?,
-            mqtt_host: env::var("MQTT_HOST").unwrap_or_else(|_| "broker".into()),
-            mqtt_public_endpoint: env::var("MQTT_PUBLIC_ENDPOINT")
-                .ok()
-                .map(|v| v.trim().to_string())
-                .filter(|v| !v.is_empty()),
-            mqtt_port: env::var("MQTT_PORT")
-                .ok()
+            mqtt_host: read_non_empty("MQTT_HOST").unwrap_or_else(|| "broker".into()),
+            mqtt_public_endpoint: read_non_empty("MQTT_PUBLIC_ENDPOINT"),
+            mqtt_port: read_non_empty("MQTT_PORT")
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(8883),
-            mqtt_client_id: env::var("MQTT_CLIENT_ID").unwrap_or_else(|_| "locker-backend".into()),
-            mqtt_username: env::var("MQTT_USERNAME").unwrap_or_else(|_| "locker-backend".into()),
+            mqtt_client_id: read_non_empty("MQTT_CLIENT_ID")
+                .unwrap_or_else(|| "locker-backend".into()),
+            mqtt_username: read_non_empty("MQTT_USERNAME")
+                .unwrap_or_else(|| "locker-backend".into()),
             mqtt_password: read_secret_or_warn("MQTT_PASSWORD", 16, "backend-internal-mqtt-secret"),
             mqtt_ca_cert: PathBuf::from(
-                env::var("MQTT_CA_CERT").unwrap_or_else(|_| "/certs/ca.crt".into()),
+                read_non_empty("MQTT_CA_CERT").unwrap_or_else(|| "/certs/ca.crt".into()),
             ),
             mqtt_client_cert: PathBuf::from(
-                env::var("MQTT_CLIENT_CERT").unwrap_or_else(|_| "/certs/backend.crt".into()),
+                read_non_empty("MQTT_CLIENT_CERT").unwrap_or_else(|| "/certs/backend.crt".into()),
             ),
             mqtt_client_key: PathBuf::from(
-                env::var("MQTT_CLIENT_KEY").unwrap_or_else(|_| "/certs/backend.key".into()),
+                read_non_empty("MQTT_CLIENT_KEY").unwrap_or_else(|| "/certs/backend.key".into()),
             ),
-            mqtt_broker_api_url: env::var("MQTT_BROKER_API_URL")
-                .unwrap_or_else(|_| "http://broker:18083/api/v5".into()),
-            mqtt_broker_api_key: env::var("MQTT_BROKER_API_KEY").unwrap_or_default(),
-            mqtt_broker_api_secret: env::var("MQTT_BROKER_API_SECRET").unwrap_or_default(),
+            mqtt_broker_api_url: read_non_empty("MQTT_BROKER_API_URL")
+                .unwrap_or_else(|| "http://broker:18083/api/v5".into()),
+            mqtt_broker_api_key: read_secret_or_warn(
+                "MQTT_BROKER_API_KEY",
+                16,
+                "locker-emqx-api-key",
+            ),
+            mqtt_broker_api_secret: read_secret_or_warn(
+                "MQTT_BROKER_API_SECRET",
+                16,
+                "locker-emqx-api-secret",
+            ),
             internal_mqtt_secret,
             static_dir,
         })

@@ -251,13 +251,18 @@ fingerprint = sha256_hex(f"{adapterId}:{sha256_hex(token)}")[:16]
   ```json
   {
     "state": "locked",
-    "snapshot": true
+    "snapshot": true,
+    "message": "bluetooth initializing failed"
   }
   ```
-- **合法 `state` 值**：仅限 `"locked"`、`"unlocked"`、`"unknown"`（其他值会被后端丢弃）。
-- **`snapshot` 语义**：
-  - `true`：连接建立后的初始上报、响应 `query_state`、或按 `stateReportPeriodSec` 周期定时心跳上报。
-  - `false`：门锁实际状态发生主动变化（如开锁、关锁）时的即时上报。
+- **字段说明**：
+  - `state`（必填）：仅限 `"locked"`、`"unlocked"`、`"unknown"`（其他值会被后端丢弃）。
+  - `snapshot`（可选，默认 `false`）：
+    - `true`：连接建立后的初始上报、响应 `query_state`、或按 `stateReportPeriodSec` 周期定时心跳上报。
+    - `false`：门锁实际状态发生主动变化（如开锁、关锁）时的即时上报。
+  - `message`（可选 `string?`）：附带的补充状态说明（如 `"bluetooth initializing failed"`、`"low battery"`），用于展示硬件异常或具体状态原因。
+    - **清除语义**：每次 `/state` 上报都会覆盖上一次的 `message`；当问题恢复、发送不带 `message`（或 `null` / 空串）的 `/state` 时，后端会自动清除旧说明。
+    - **发送约定**：常规正常态不要填写 `"OK"` / `"normal"` 等占位文本；存在时前端会默认展示，不存在时不显示。超长文本会被截断至 256 字符。
 
 #### (4) 在线状态：`adapter/{adapterId}/presence`（QoS 1，不使用信封）
 

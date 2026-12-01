@@ -13,6 +13,7 @@ pub struct AdapterRow {
     pub approval_status: ApprovalStatus,
     pub online_status: OnlineStatus,
     pub reported_state: DoorState,
+    pub state_message: Option<String>,
     pub state_reported_at: Option<i64>,
     pub model: String,
     pub fw_version: String,
@@ -252,6 +253,9 @@ impl Db {
             "UPDATE adapters
              SET approval_status = 'pending',
                  online_status = 'offline',
+                 reported_state = 'unknown',
+                 state_message = NULL,
+                 state_reported_at = NULL,
                  token_hash = '',
                  approved_by = NULL,
                  approved_at = NULL,
@@ -548,14 +552,16 @@ impl Db {
         &self,
         adapter_id: &str,
         state: DoorState,
+        state_message: Option<&str>,
         now: i64,
     ) -> AppResult<bool> {
         let res = sqlx::query(
             "UPDATE adapters
-             SET reported_state = ?, state_reported_at = ?, updated_at = ?
+             SET reported_state = ?, state_message = ?, state_reported_at = ?, updated_at = ?
              WHERE id = ? AND approval_status = 'approved'",
         )
         .bind(state)
+        .bind(state_message)
         .bind(now)
         .bind(now)
         .bind(adapter_id)

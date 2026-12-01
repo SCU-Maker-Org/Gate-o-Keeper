@@ -90,6 +90,7 @@ pub enum InboundMqttEvent {
         msg_id: String,
         state: String,
         snapshot: bool,
+        message: Option<String>,
         now: i64,
     },
     AdapterPresence {
@@ -191,6 +192,8 @@ struct StatePayload {
     state: String,
     #[serde(default)]
     snapshot: bool,
+    #[serde(default)]
+    message: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -290,6 +293,7 @@ fn decode_publish(own_client_id: &str, pub_pkt: Publish) -> Option<InboundMqttEv
                 msg_id: env.msg_id,
                 state: env.payload.state,
                 snapshot: env.payload.snapshot,
+                message: env.payload.message,
                 now,
             }),
             Err(err) => {
@@ -656,6 +660,60 @@ impl MqttClient {
                 tracing::warn!(adapter_id, error = %err, "failed to kick MQTT client via EMQX API");
             }
             Ok(_) => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decode_adapter_state_with_and_without_message() {
+        let with_msg = Publish::new(
+            "adapter/gw_1/state",
+            QoS::AtLeastOnce,
+            br#"{"v":1,"msgId":"m1","ts":1700000000,"payload":{"state":"unknown","snapshot":true,"message":"bluetooth initializing failed"}}"#.as_slice(),
+            None,
+        );
+        let ev1 = decode_publish("locker-backend", with_msg).expect("decoded with message");
+        match ev1 {
+            InboundMqttEvent::AdapterState {
+                adapter_id,
+                msg_id,
+                state,
+                snapshot,
+                message,
+                ..
+            } => {
+                assert_eq!(adapter_id, "gw_1");
+                assert_eq!(msg_id, "m1");
+                assert_eq!(state, "unknown");
+                assert!(snapshot);
+                assert_eq!(message.as_deref(), Some("bluetooth initializing failed"));
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
+
+        let without_msg = Publish::new(
+            "adapter/gw_1/state",
+            QoS::AtLeastOnce,
+            br#"{"v":1,"msgId":"m2","ts":1700000001,"payload":{"state":"locked","snapshot":false}}"#.as_slice(),
+            None,
+        );
+        let ev2 = decode_publish("locker-backend", without_msg).expect("decoded without message");
+        match ev2 {
+            InboundMqttEvent::AdapterState {
+                state,
+                snapshot,
+                message,
+                ..
+            } => {
+                assert_eq!(state, "locked");
+                assert!(!snapshot);
+                assert_eq!(message, None);
+            }
+            other => panic!("unexpected event: {other:?}"),
         }
     }
 }

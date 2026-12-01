@@ -145,6 +145,7 @@ async fn test_lock_state_projection_bound_unbound_and_revoked() {
         approval_status: ApprovalStatus::Revoked,
         online_status: OnlineStatus::Online,
         reported_state: DoorState::Unlocked,
+        state_message: Some("low battery".into()),
         state_reported_at: Some(now - 5),
         model: "m1".into(),
         fw_version: "1.0".into(),
@@ -165,6 +166,7 @@ async fn test_lock_state_projection_bound_unbound_and_revoked() {
     assert!(revoked_view.bound);
     assert!(!revoked_view.online);
     assert_eq!(revoked_view.state, DoorState::Unknown);
+    assert_eq!(revoked_view.state_message, None);
 
     let mut ok_adapter = revoked_adapter;
     ok_adapter.approval_status = ApprovalStatus::Approved;
@@ -172,6 +174,7 @@ async fn test_lock_state_projection_bound_unbound_and_revoked() {
     assert!(ok_view.bound);
     assert!(ok_view.online);
     assert_eq!(ok_view.state, DoorState::Unlocked);
+    assert_eq!(ok_view.state_message.as_deref(), Some("low battery"));
 }
 
 #[tokio::test]
@@ -186,6 +189,7 @@ async fn test_adapter_state_unknown_and_stale_projection() {
         approval_status: ApprovalStatus::Approved,
         online_status: OnlineStatus::Online,
         reported_state: DoorState::Locked,
+        state_message: Some("bluetooth initializing failed".into()),
         state_reported_at: Some(now - 200),
         model: "m1".into(),
         fw_version: "1.0".into(),
@@ -213,6 +217,10 @@ async fn test_adapter_state_unknown_and_stale_projection() {
     offline_adapter.last_seen_at = Some(now - 400);
     let v2 = compute_adapter_view(&offline_adapter, &cfg, now);
     assert_eq!(v2.state, DoorState::Unknown);
+    assert_eq!(
+        v2.state_message.as_deref(),
+        Some("bluetooth initializing failed")
+    );
     assert_eq!(v2.state_reported_at, Some(now - 200));
     assert!(!v2.online);
     assert!(!v2.stale);
@@ -474,4 +482,103 @@ async fn test_user_authentik_pk_mapping() {
         .await
         .unwrap();
     assert_eq!(again.authentik_pk.as_deref(), Some("42"));
+}
+
+#[tokio::test]
+async fn test_handle_mqtt_adapter_state_message_lifecycle() {
+    use locker_backend::services::adapter::handle_mqtt_adapter_state;
+
+    let db = temp_db().await;
+    let audit = spawn_audit_worker(db.clone());
+    let now = 1_763_164_740;
+
+    sqlx::query(
+        "INSERT INTO adapters (
+            id, name, approval_status, online_status, reported_state, model, fw_version,
+            token_hash, token_refresh_interval, created_at, updated_at
+         ) VALUES ('gw_msg', 'GW Msg', 'approved', 'online', 'unknown', 'm1', '1.0', 'h_msg', 43200, ?, ?)",
+    )
+    .bind(now)
+    .bind(now)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+
+    // 1. Report state with diagnostic message (trimmed)
+    let ad1 = db.find_adapter_by_id("gw_msg").await.unwrap().unwrap();
+    handle_mqtt_adapter_state(
+        &db,
+        &audit,
+        ad1,
+        "msg_1".into(),
+        "unknown",
+        true,
+        Some("  bluetooth initializing failed  "),
+        now + 1,
+    )
+    .await;
+
+    let after_1 = db.find_adapter_by_id("gw_msg").await.unwrap().unwrap();
+    assert_eq!(after_1.reported_state, DoorState::Unknown);
+    assert_eq!(
+        after_1.state_message.as_deref(),
+        Some("bluetooth initializing failed")
+    );
+
+    // 2. Identical state + message heartbeat should NOT emit another audit log
+    handle_mqtt_adapter_state(
+        &db,
+        &audit,
+        after_1.clone(),
+        "msg_2".into(),
+        "unknown",
+        true,
+        Some("bluetooth initializing failed"),
+        now + 61,
+    )
+    .await;
+
+    // 3. Recovery report without message (or blank string) clears state_message
+    let after_2 = db.find_adapter_by_id("gw_msg").await.unwrap().unwrap();
+    handle_mqtt_adapter_state(
+        &db,
+        &audit,
+        after_2,
+        "msg_3".into(),
+        "locked",
+        false,
+        None,
+        now + 70,
+    )
+    .await;
+
+    let after_3 = db.find_adapter_by_id("gw_msg").await.unwrap().unwrap();
+    assert_eq!(after_3.reported_state, DoorState::Locked);
+    assert_eq!(after_3.state_message, None);
+
+    // 4. Blank-only message also normalizes to None, and >256 chars gets truncated
+    let long_msg = "x".repeat(300);
+    handle_mqtt_adapter_state(
+        &db,
+        &audit,
+        after_3,
+        "msg_4".into(),
+        "locked",
+        true,
+        Some(&long_msg),
+        now + 80,
+    )
+    .await;
+    let after_4 = db.find_adapter_by_id("gw_msg").await.unwrap().unwrap();
+    assert_eq!(after_4.state_message.as_deref().map(str::len), Some(256));
+
+    tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+    let audit_count: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM audit_logs WHERE action = 'adapter_state_change' AND target_id = 'gw_msg'",
+    )
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    // msg_1 (message set), msg_3 (state+message cleared), msg_4 (message set) => 3 events; msg_2 deduped
+    assert_eq!(audit_count.0, 3);
 }

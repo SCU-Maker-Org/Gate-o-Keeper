@@ -135,6 +135,17 @@ def parse_args() -> argparse.Namespace:
     )
     p.add_argument("--relock-delay", type=float, default=5.0, help="Auto-relock delay after unlock (sec)")
     p.add_argument("--fail-unlock", action="store_true", help="Simulate hardware unlock failure")
+    p.add_argument(
+        "--state-override",
+        choices=("locked", "unlocked", "unknown"),
+        default=None,
+        help="Force reported door state (e.g. 'unknown' with --state-message)",
+    )
+    p.add_argument(
+        "--state-message",
+        default=None,
+        help="Optional status message attached to /state payloads (omitted when unset)",
+    )
     p.add_argument("--state-file", type=pathlib.Path, default=None, help="Override state JSON path")
     args = p.parse_args()
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", args.adapter_id):
@@ -324,18 +335,32 @@ def main() -> int:
         relock_timer_lock = threading.Lock()
         relock_timer: threading.Timer | None = None
 
-        def publish_state(state_val: str, snapshot: bool, msg_id: str | None = None) -> None:
+        def current_state_and_message() -> tuple[str, str | None]:
+            state_val = args.state_override or store.lock_state
+            msg_val = args.state_message.strip() if isinstance(args.state_message, str) and args.state_message.strip() else None
+            return state_val, msg_val
+
+        def publish_state(
+            state_val: str,
+            snapshot: bool,
+            msg_id: str | None = None,
+            message: str | None = None,
+        ) -> None:
+            payload: dict[str, Any] = {
+                "state": state_val,
+                "snapshot": snapshot,
+            }
+            if message:
+                payload["message"] = message
             env = {
                 "v": 1,
                 "msgId": msg_id or f"st_{secrets.token_hex(8)}",
                 "ts": int(time.time()),
-                "payload": {
-                    "state": state_val,
-                    "snapshot": snapshot,
-                },
+                "payload": payload,
             }
             client.publish(f"adapter/{args.adapter_id}/state", json.dumps(env), qos=1)
-            print(f"[state] adapter={args.adapter_id} state={state_val} snapshot={snapshot}")
+            msg_log = f" message={message!r}" if message else ""
+            print(f"[state] adapter={args.adapter_id} state={state_val} snapshot={snapshot}{msg_log}")
 
         def remember_unlock(msg_id: str, reply: dict) -> None:
             handled_unlocks[msg_id] = reply
@@ -363,7 +388,8 @@ def main() -> int:
                 print(f"[mqtts] connected to {mqtt_host}:{mqtt_port} as {args.adapter_id}")
                 cli.subscribe(f"adapter/{args.adapter_id}/cmd", qos=2)
                 cli.publish(f"adapter/{args.adapter_id}/presence", json.dumps({"online": True}), qos=1)
-                publish_state(store.lock_state, snapshot=True)
+                state_val, state_msg = current_state_and_message()
+                publish_state(state_val, snapshot=True, message=state_msg)
             else:
                 print(f"[mqtts] connection rejected rc={rc}; returning to approval check", file=sys.stderr)
                 reauth_ev.set()
@@ -459,7 +485,8 @@ def main() -> int:
                 schedule_relock()
 
             elif cmd == "query_state":
-                publish_state(store.lock_state, snapshot=True, msg_id=msg_id)
+                state_val, state_msg = current_state_and_message()
+                publish_state(state_val, snapshot=True, msg_id=msg_id, message=state_msg)
 
             elif cmd == "refresh_token":
                 new_token = payload.get("token")
@@ -527,7 +554,8 @@ def main() -> int:
                 now_mono = time.monotonic()
                 if now_mono >= next_report:
                     if client.is_connected():
-                        publish_state(store.lock_state, snapshot=True)
+                        state_val, state_msg = current_state_and_message()
+                        publish_state(state_val, snapshot=True, message=state_msg)
                     last_report = now_mono
                     with interval_lock:
                         cur_interval = state_interval

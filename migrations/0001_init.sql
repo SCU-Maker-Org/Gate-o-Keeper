@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS adapters (
     approval_status TEXT NOT NULL CHECK (approval_status IN ('pending', 'approved', 'rejected', 'revoked')) DEFAULT 'pending',
     online_status TEXT NOT NULL CHECK (online_status IN ('online', 'offline')) DEFAULT 'offline',
     reported_state TEXT NOT NULL CHECK (reported_state IN ('locked', 'unlocked', 'unknown')) DEFAULT 'unknown',
+    state_message TEXT,
     state_reported_at INTEGER,
     model TEXT NOT NULL DEFAULT '',
     fw_version TEXT NOT NULL DEFAULT '',

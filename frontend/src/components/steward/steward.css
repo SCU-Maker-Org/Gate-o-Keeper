@@ -292,6 +292,16 @@
   color: var(--ink-muted);
 }
 
+.steward-wrap .state-message-note {
+  color: var(--amber-hold);
+  overflow-wrap: anywhere;
+  max-width: 260px;
+}
+
+.steward-wrap .state-message-note.is-fault {
+  color: var(--fault-ink);
+}
+
 .steward-wrap .chip-wrap {
   display: flex;
   flex-wrap: wrap;

@@ -51,6 +51,7 @@ pub struct AdminAdapterView {
     pub approval_status: ApprovalStatus,
     pub online_status: OnlineStatus,
     pub state: DoorState,
+    pub state_message: Option<String>,
     pub state_reported_at: Option<i64>,
     pub stale: bool,
     pub bound_lock_id: Option<String>,

@@ -350,6 +350,13 @@ async function handleRefreshLockState(lock: AdminLockView) {
                 </span>
                 <span v-if="lk.stale" class="badge badge-warn">上报超时</span>
               </div>
+              <div
+                v-if="lk.stateMessage"
+                class="cell-sub state-message-note mt-xs"
+                :class="{ 'is-fault': lk.state === 'unknown' }"
+              >
+                {{ lk.stateMessage }}
+              </div>
               <div class="cell-sub mt-xs">
                 {{ formatTimestamp(lk.stateReportedAt) }}
               </div>

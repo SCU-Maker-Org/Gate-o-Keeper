@@ -165,10 +165,21 @@ async fn handle_inbound_event(
             msg_id,
             state,
             snapshot,
+            message,
             now,
         } => {
             if let Some(adapter) = verify_approved_adapter(db, &adapter_id, "state").await {
-                handle_mqtt_adapter_state(db, audit, adapter, msg_id, &state, snapshot, now).await;
+                handle_mqtt_adapter_state(
+                    db,
+                    audit,
+                    adapter,
+                    msg_id,
+                    &state,
+                    snapshot,
+                    message.as_deref(),
+                    now,
+                )
+                .await;
             }
         }
         InboundMqttEvent::AdapterPresence {
@@ -346,6 +357,21 @@ pub async fn handle_mqtt_adapter_ack(
     }
 }
 
+const MAX_STATE_MESSAGE_CHARS: usize = 256;
+
+fn normalize_state_message(raw: Option<&str>) -> Option<String> {
+    let trimmed = raw?.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed.chars().count() <= MAX_STATE_MESSAGE_CHARS {
+        Some(trimmed.to_string())
+    } else {
+        Some(trimmed.chars().take(MAX_STATE_MESSAGE_CHARS).collect())
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 pub async fn handle_mqtt_adapter_state(
     db: &Db,
     audit: &AuditHandle,
@@ -353,19 +379,22 @@ pub async fn handle_mqtt_adapter_state(
     msg_id: String,
     state_str: &str,
     snapshot: bool,
+    raw_message: Option<&str>,
     now: i64,
 ) {
     let Ok(next_state) = state_str.parse::<DoorState>() else {
         tracing::warn!(adapter_id = %adapter.id, state = %state_str, "ignoring invalid door state");
         return;
     };
-    let changed = adapter.reported_state != next_state;
+    let next_message = normalize_state_message(raw_message);
+    let state_changed = adapter.reported_state != next_state;
+    let message_changed = adapter.state_message != next_message;
     let updated = db
-        .update_adapter_reported_state(&adapter.id, next_state, now)
+        .update_adapter_reported_state(&adapter.id, next_state, next_message.as_deref(), now)
         .await
         .unwrap_or(false);
 
-    if changed && updated {
+    if (state_changed || message_changed) && updated {
         audit.record_event(
             AuditActorType::Adapter,
             &adapter.id,
@@ -376,6 +405,8 @@ pub async fn handle_mqtt_adapter_state(
             serde_json::json!({
                 "from": adapter.reported_state,
                 "to": next_state,
+                "fromMessage": adapter.state_message,
+                "message": next_message,
                 "snapshot": snapshot,
             }),
             "",

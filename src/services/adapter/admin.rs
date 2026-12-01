@@ -35,6 +35,7 @@ pub async fn list_admin_adapters(
                 approval_status: a.approval_status,
                 online_status: a.online_status,
                 state: view.state,
+                state_message: view.state_message,
                 state_reported_at: view.state_reported_at,
                 stale: view.stale,
                 bound_lock_id: bound.as_ref().map(|(id, _)| id.clone()),

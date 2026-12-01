@@ -24,6 +24,7 @@ fn project_admin_lock_view(
         adapter_approval_status: adapter.map(|a| a.approval_status),
         adapter_online_status: adapter.map(|a| a.online_status),
         state: view.state,
+        state_message: view.state_message,
         state_reported_at: view.state_reported_at,
         online: view.online,
         stale: view.stale,

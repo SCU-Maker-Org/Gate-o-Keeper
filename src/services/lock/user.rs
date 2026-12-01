@@ -39,6 +39,7 @@ pub async fn get_me(state: &AppState, auth: &AuthUser, _req_id: &str) -> AppResu
             adapter_id: view.adapter_id,
             adapter_name: view.adapter_name,
             state: view.state,
+            state_message: view.state_message,
             state_reported_at: view.state_reported_at,
             online: view.online,
             stale: view.stale,

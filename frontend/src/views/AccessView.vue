@@ -49,6 +49,7 @@ function applyLockView(lock: MeLockItem, view: LockStatusView) {
   lock.adapterId = view.adapterId
   lock.adapterName = view.adapterName
   lock.state = view.state
+  lock.stateMessage = view.stateMessage
   lock.stateReportedAt = view.stateReportedAt
   lock.online = view.online
   lock.stale = view.stale
@@ -178,6 +179,14 @@ onMounted(() => {
               </span>
               <span v-if="lock.stale" class="badge badge-warn">状态上报已超时</span>
             </div>
+
+            <p
+              v-if="lock.stateMessage"
+              class="bay-state-message"
+              :class="{ 'is-fault': lock.state === 'unknown' }"
+            >
+              状态说明：{{ lock.stateMessage }}
+            </p>
 
             <p class="bay-sync tabular">
               最近同步：{{ formatRelativeAge(lock.stateReportedAt) }}
@@ -317,6 +326,24 @@ onMounted(() => {
   margin: 0;
   font-size: 13px;
   color: var(--ink-muted);
+}
+
+.bay-state-message {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--amber-hold-border);
+  background: var(--amber-hold-tint);
+  color: var(--amber-hold);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  max-width: 60ch;
+}
+
+.bay-state-message.is-fault {
+  border-color: var(--fault-border);
+  background: var(--fault-tint);
+  color: var(--fault-ink);
 }
 
 .sync-exact {

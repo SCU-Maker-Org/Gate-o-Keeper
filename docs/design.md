@@ -196,8 +196,8 @@ Adapter 向 `adapter/{adapterId}/state` 上报门锁状态的四种时机（`QoS
 4. **周期兜底**：在线期间每 60s（可配）上报一次当前状态。
 
 状态处理与可信度计算：
-- **归属解析**：由 Topic 中的 `adapterId` 直接定位数据库中的 `Adapter` 实体并更新其 `reported_state` 与 `state_reported_at`。
-- **按需审计**：仅当 `reported_state` 发生实质变化时写入 `AuditLog`（`action = lock_state_change`）；相同状态的周期上报只刷新 `state_reported_at`。
+- **归属解析**：由 Topic 中的 `adapterId` 直接定位数据库中的 `Adapter` 实体并更新其 `reported_state`、`state_message`（每次上报全量覆盖，省略或为空则清空）与 `state_reported_at`。
+- **按需审计**：仅当 `reported_state` 或 `state_message` 发生实质变化时写入 `AuditLog`（`action = adapter_state_change`）；相同状态与说明的周期上报只刷新 `state_reported_at`。
 - **展示态与事实分离**：数据库持久化设备最后一次上报的 `reported_state` 与 `state_reported_at`；查询接口实时计算最终状态：
   - 若关联 Adapter `online_status == offline` 且距 `last_seen_at` 超过 **5 分钟**（可配）：对外返回 `state = "unknown"`，同时保留 `stateReportedAt` 供前端展示「最后更新于」。
   - 若 Adapter 在线但距 `state_reported_at` 超过 **2 个上报周期（120s）**：返回 `stale: true`，前端提示「状态可能过期」。
@@ -285,7 +285,7 @@ Adapter 向 `adapter/{adapterId}/state` 上报门锁状态的四种时机（`QoS
 | `adapter/{adapterId}/cmd` | 后端 → 设备 | QoS 1 / `retain=false` | `set_config`: `{ "command": "set_config", "stateReportPeriodSec": 60 }`（上线及配置变更时下发状态上报周期） |
 | `adapter/{adapterId}/ack` | 设备 → 后端 | QoS 1 / `retain=false` | `{ "command": "refresh_token" \| "set_config" }`（表示指令接收或新配置/新 token 已落盘；`unlock` 不以 `ack` 判成功） |
 | `adapter/{adapterId}/result` | 设备 → 后端 | QoS 1 / `retain=false` | `{ "ok": true, "code": "OK", "message": "" }`（`unlock` 最终执行回执，按 `msgId` 匹配） |
-| `adapter/{adapterId}/state` | 设备 → 后端 | QoS 1 / `retain=false` | `{ "state": "locked", "snapshot": false }`（设备主动上报，重连发 `snapshot=true`） |
+| `adapter/{adapterId}/state` | 设备 → 后端 | QoS 1 / `retain=false` | `{ "state": "locked", "snapshot": false, "message": "..." }`（`message` 可选；设备主动上报，重连发 `snapshot=true`） |
 | `adapter/{adapterId}/presence` | 设备/LWT → Broker | QoS 1 / `retain=true` | `{ "online": true }` / 遗嘱 `{ "online": false }` |
 | `adapter/{adapterId}/error` | 设备 → 后端 | QoS 0 / `retain=false` | `{ "code": "...", "message": "..." }`（设备协议/解码异常上报） |
 

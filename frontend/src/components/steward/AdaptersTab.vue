@@ -307,6 +307,13 @@ function approvalBadge(status: string) {
                   {{ lockStateLabel(ad.state) }}
                 </span>
               </div>
+              <div
+                v-if="ad.stateMessage"
+                class="cell-sub state-message-note mt-xs"
+                :class="{ 'is-fault': ad.state === 'unknown' }"
+              >
+                {{ ad.stateMessage }}
+              </div>
             </td>
             <td>
               <template v-if="ad.boundLockId">

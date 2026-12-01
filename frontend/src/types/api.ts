@@ -21,6 +21,7 @@ export interface LockStatusView {
   adapterId: string | null
   adapterName: string | null
   state: AdapterStateValue
+  stateMessage: string | null
   stateReportedAt: number | null
   online: boolean
   stale: boolean
@@ -34,6 +35,7 @@ export interface MeLockItem {
   adapterId: string | null
   adapterName: string | null
   state: AdapterStateValue
+  stateMessage: string | null
   stateReportedAt: number | null
   online: boolean
   stale: boolean
@@ -62,6 +64,7 @@ export interface AdminLockView {
   adapterApprovalStatus: 'pending' | 'approved' | 'rejected' | 'revoked' | null
   adapterOnlineStatus: 'online' | 'offline' | null
   state: AdapterStateValue
+  stateMessage: string | null
   stateReportedAt: number | null
   online: boolean
   stale: boolean
@@ -78,6 +81,7 @@ export interface AdminAdapterView {
   approvalStatus: 'pending' | 'approved' | 'rejected' | 'revoked'
   onlineStatus: 'online' | 'offline'
   state: AdapterStateValue
+  stateMessage: string | null
   stateReportedAt: number | null
   stale: boolean
   boundLockId: string | null

@@ -16,7 +16,7 @@ services:
     env_file:
       - .env
     ports:
-      - "8883:8883"
+      - "${MQTTS_ADDR:-0.0.0.0:8883}:8883"
       - "127.0.0.1:18083:18083"
     volumes:
       - ./.deploy/cert/ca.crt:/certs/ca.crt:ro,z
@@ -44,9 +44,10 @@ services:
     env_file:
       - .env
     environment:
+      HTTP_ADDR: 0.0.0.0:8080
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
     ports:
-      - "8080:8080"
+      - "${HTTP_ADDR:-0.0.0.0:8080}:8080"
     volumes:
       - ./.deploy/data:/data:z
       - ./.deploy/cert/ca.crt:/certs/ca.crt:ro,z
